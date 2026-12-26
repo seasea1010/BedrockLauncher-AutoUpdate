@@ -171,7 +171,9 @@ namespace BedrockLauncher.Properties
             }
         }
         public string CurrentTheme { get; set; } = "LatestUpdate";
-        public bool KeepLauncherOpen { get; set; } = false;
+        /// <summary>Keep the launcher open while the game is running (on by
+        /// default; a saved value in settings.json still wins).</summary>
+        public bool KeepLauncherOpen { get; set; } = true;
         public bool KeepAppx { get; set; } = true;
         public bool PortableMode { get; set; } = false;
         public string FixedDirectory { get; set; } = "";

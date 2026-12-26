@@ -110,13 +110,7 @@ namespace BedrockLauncher.Handlers
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            var icon = new TextBlock
-            {
-                Text = "🎃",
-                FontSize = 20,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(2, 0, 12, 0),
-            };
+            var icon = new SeasonalIcon(SeasonalIcon.Kind.JackOLantern);
             Grid.SetColumn(icon, 0);
             grid.Children.Add(icon);
 

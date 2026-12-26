@@ -44,20 +44,20 @@ namespace BedrockLauncher.Handlers
 
         internal static readonly Skill[] Skills =
         {
-            new Skill { Id = "leaves",    Icon = "🍂", JaName = "落ち葉",         EnName = "Falling leaves",  UnlockLevel = 2 },
-            new Skill { Id = "font",      Icon = "🔤", JaName = "フォント変更",   EnName = "Font change",     UnlockLevel = 4 },
-            new Skill { Id = "weather",   Icon = "🌦", JaName = "天候",           EnName = "Weather",         UnlockLevel = 6 },
-            new Skill { Id = "diamonds",  Icon = "💎", JaName = "ダイヤ雨",       EnName = "Diamond rain",    UnlockLevel = 8 },
-            new Skill { Id = "potatorain",Icon = "🥔", JaName = "ジャガイモ雨",   EnName = "Potato rain",     UnlockLevel = 10 },
-            new Skill { Id = "fireflies", Icon = "✨", JaName = "蛍",             EnName = "Fireflies",       UnlockLevel = 12 },
-            new Skill { Id = "bubbles",   Icon = "🫧", JaName = "泡",             EnName = "Bubbles",         UnlockLevel = 14 },
-            new Skill { Id = "stars",     Icon = "⭐", JaName = "星降り",         EnName = "Star rain",       UnlockLevel = 16 },
-            new Skill { Id = "golden",    Icon = "👑", JaName = "黄金ジャガイモ", EnName = "Golden potatoes", UnlockLevel = 18 },
-            new Skill { Id = "parade",    Icon = "🐷", JaName = "モブパレード",   EnName = "Mob parade",      UnlockLevel = 20 },
-            new Skill { Id = "rainbow",   Icon = "🌈", JaName = "虹色バー",       EnName = "Rainbow bar",     UnlockLevel = 22 },
-            new Skill { Id = "big",       Icon = "🦣", JaName = "でかジャガイモ", EnName = "Big potatoes",    UnlockLevel = 24 },
-            new Skill { Id = "creeper",   Icon = "💚", JaName = "クリーパー紙吹雪", EnName = "Creeper confetti", UnlockLevel = 28 },
-            new Skill { Id = "launchcraft", Icon = "🚀", JaName = "Launchcraft",  EnName = "Launchcraft",     UnlockLevel = 31 },
+            new Skill { Id = "leaves",    Icon = "", JaName = "落ち葉",         EnName = "Falling leaves",  UnlockLevel = 2 },
+            new Skill { Id = "font",      Icon = "", JaName = "フォント変更",   EnName = "Font change",     UnlockLevel = 4 },
+            new Skill { Id = "weather",   Icon = "", JaName = "天候",           EnName = "Weather",         UnlockLevel = 6 },
+            new Skill { Id = "diamonds",  Icon = "", JaName = "ダイヤ雨",       EnName = "Diamond rain",    UnlockLevel = 8 },
+            new Skill { Id = "potatorain",Icon = "", JaName = "ジャガイモ雨",   EnName = "Potato rain",     UnlockLevel = 10 },
+            new Skill { Id = "fireflies", Icon = "", JaName = "蛍",             EnName = "Fireflies",       UnlockLevel = 12 },
+            new Skill { Id = "bubbles",   Icon = "", JaName = "泡",             EnName = "Bubbles",         UnlockLevel = 14 },
+            new Skill { Id = "stars",     Icon = "", JaName = "星降り",         EnName = "Star rain",       UnlockLevel = 16 },
+            new Skill { Id = "golden",    Icon = "", JaName = "黄金ジャガイモ", EnName = "Golden potatoes", UnlockLevel = 18 },
+            new Skill { Id = "parade",    Icon = "", JaName = "モブパレード",   EnName = "Mob parade",      UnlockLevel = 20 },
+            new Skill { Id = "rainbow",   Icon = "", JaName = "虹色バー",       EnName = "Rainbow bar",     UnlockLevel = 22 },
+            new Skill { Id = "big",       Icon = "", JaName = "でかジャガイモ", EnName = "Big potatoes",    UnlockLevel = 24 },
+            new Skill { Id = "creeper",   Icon = "", JaName = "クリーパー紙吹雪", EnName = "Creeper confetti", UnlockLevel = 28 },
+            new Skill { Id = "launchcraft", Icon = "", JaName = "Launchcraft",  EnName = "Launchcraft",     UnlockLevel = 31 },
         };
 
         internal const int MaxLevel = 31;
@@ -224,13 +224,7 @@ namespace BedrockLauncher.Handlers
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            var icon = new TextBlock
-            {
-                Text = "🥔",
-                FontSize = 20,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(2, 0, 12, 0),
-            };
+            var icon = new SeasonalIcon(SeasonalIcon.Kind.Potato);
             Grid.SetColumn(icon, 0);
             grid.Children.Add(icon);
 
@@ -309,7 +303,7 @@ namespace BedrockLauncher.Handlers
             var text = new TextBlock
             {
                 Text = unlocked
-                    ? $"{skill.Icon} Lv{skill.UnlockLevel} {skill.Name}: {(skill.On ? T("オン", "On") : T("オフ", "Off"))}"
+                    ? $"Lv{skill.UnlockLevel} {skill.Name}: {(skill.On ? T("オン", "On") : T("オフ", "Off"))}"
                     : $"🔒 Lv{skill.UnlockLevel} {skill.Name}",
                 FontSize = 12,
                 Margin = new Thickness(16, 0, 8, 0),

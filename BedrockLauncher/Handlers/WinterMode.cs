@@ -115,14 +115,7 @@ namespace BedrockLauncher.Handlers
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            var icon = new TextBlock
-            {
-                Text = "❄",
-                FontSize = 22,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(2, 0, 12, 0),
-                Foreground = new SolidColorBrush(Color.FromRgb(0xBF, 0xE3, 0xF7)),
-            };
+            var icon = new SeasonalIcon(SeasonalIcon.Kind.Snowflake);
             Grid.SetColumn(icon, 0);
             grid.Children.Add(icon);
 
@@ -264,14 +257,14 @@ namespace BedrockLauncher.Handlers
         private double _builtWidth = -1;
         private const double HeaderOffset = 96; // below title + tabs, over hero
 
-        private static readonly Brush IcicleBrush = Freeze(new LinearGradientBrush(
-            Color.FromArgb(0xE6, 0xF2, 0xFA, 0xFF),
-            Color.FromArgb(0xB3, 0x9F, 0xD4, 0xF2),
-            new Point(0, 0), new Point(0, 1)));
-        private static readonly Brush FrostBrush = Freeze(new LinearGradientBrush(
-            Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF),
-            Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF),
-            new Point(0, 0), new Point(0, 1)));
+        // Pixel ice palette: flat translucent bands, no smooth gradient,
+        // like the official launcher's blocky icicle texture.
+        private static readonly Brush IceLight = Freeze(new SolidColorBrush(Color.FromArgb(0xD9, 0xE8, 0xF6, 0xFF)));
+        private static readonly Brush IceMid = Freeze(new SolidColorBrush(Color.FromArgb(0xCC, 0xBF, 0xE3, 0xF7)));
+        private static readonly Brush IceDeep = Freeze(new SolidColorBrush(Color.FromArgb(0xB3, 0x8F, 0xC8, 0xEC)));
+        private static readonly Brush IceEdge = Freeze(new SolidColorBrush(Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF)));
+        private static readonly Brush IceShade = Freeze(new SolidColorBrush(Color.FromArgb(0x99, 0x5E, 0xA8, 0xDB)));
+        private static readonly Brush IceBubble = Freeze(new SolidColorBrush(Color.FromArgb(0xF2, 0xFF, 0xFF, 0xFF)));
         private static readonly Brush SnowBrush = Freeze(
             new SolidColorBrush(Color.FromArgb(0xD9, 0xFF, 0xFF, 0xFF)));
         private static readonly Brush DripBrush = Freeze(
@@ -405,16 +398,13 @@ namespace BedrockLauncher.Handlers
                 return;
             }
             double dt = (args.RenderingTime - _lastFrame).TotalSeconds;
-            if (dt < 1.0 / 32) return; // ~30 fps is plenty for snow
+            if (dt < 1.0 / 32) return;
             _lastFrame = args.RenderingTime;
             dt = Math.Min(dt, 0.1);
-
-            // Pause while minimized / hidden: no CPU for invisible snow.
             var window = _page != null ? Window.GetWindow(_page) : null;
             if (!IsVisible || (window != null &&
                 (window.WindowState == WindowState.Minimized || !window.IsVisible)))
                 return;
-
             Step(dt, args.RenderingTime.TotalSeconds);
             InvalidateVisual();
         }
@@ -424,25 +414,9 @@ namespace BedrockLauncher.Handlers
             double width = ActualWidth, height = ActualHeight;
             if (width <= 0 || height <= 0) return;
             EnsureLayout(width, height);
-
-            foreach (var flake in _flakes)
-            {
-                flake.Y += flake.Speed * dt;
-                flake.X += Math.Sin(time * 0.9 + flake.Phase) * 14 * dt;
-                if (flake.Y > height + 4)
-                {
-                    flake.Y = -4;
-                    flake.X = _random.NextDouble() * width;
-                }
-                if (flake.X < -4) flake.X = width + 4;
-                else if (flake.X > width + 4) flake.X = -4;
-            }
-
             bool torch = _torchActive && _cursor.HasValue;
             foreach (var icicle in _icicles)
             {
-                // Official behaviour: hovering an icicle breaks it
-                // with a crack sound; it regrows slowly afterwards.
                 if (_cursor.HasValue && icicle.Melt < 0.55 &&
                     Math.Abs(_cursor.Value.X - icicle.X) < icicle.Width / 2 + 3 &&
                     _cursor.Value.Y > HeaderOffset &&
@@ -468,7 +442,6 @@ namespace BedrockLauncher.Handlers
                 }
                 if (!melting)
                 {
-                    // Slowly refreeze so the decoration comes back.
                     icicle.Melt = Math.Max(0, icicle.Melt - dt / 75);
                 }
                 else
@@ -486,7 +459,6 @@ namespace BedrockLauncher.Handlers
                     }
                 }
             }
-
             for (int i = _drips.Count - 1; i >= 0; i--)
             {
                 var drip = _drips[i];
@@ -494,7 +466,6 @@ namespace BedrockLauncher.Handlers
                 drip.Y += drip.Speed * dt;
                 if (drip.Y > height) _drips.RemoveAt(i);
             }
-
             UpdateTorchState();
         }
 
@@ -504,10 +475,6 @@ namespace BedrockLauncher.Handlers
             _builtWidth = width;
             _icicles.Clear();
             _flakes.Clear();
-
-            // Sparse pixelated clusters like the official launcher:
-            // a few groups along the hero top, long thin icicles,
-            // most of the width left clear.
             double[] clusterAt = { 0.02, 0.16, 0.34, 0.82, 0.96 };
             foreach (double frac in clusterAt)
             {
@@ -530,19 +497,6 @@ namespace BedrockLauncher.Handlers
                     x += w * (0.7 + _random.NextDouble() * 0.4);
                 }
             }
-
-            int flakeCount = 0; // official Winter has no falling snow
-            for (int i = 0; i < flakeCount; i++)
-            {
-                _flakes.Add(new Flake
-                {
-                    X = _random.NextDouble() * width,
-                    Y = _random.NextDouble() * Math.Max(height, 1),
-                    Radius = 1.1 + _random.NextDouble() * 2.2,
-                    Speed = 26 + _random.NextDouble() * 52,
-                    Phase = _random.NextDouble() * Math.PI * 2,
-                });
-            }
         }
 
         protected override void OnRender(DrawingContext dc)
@@ -550,52 +504,65 @@ namespace BedrockLauncher.Handlers
             base.OnRender(dc);
             if (!_enabled || ActualWidth <= 0) return;
             EnsureLayout(ActualWidth, ActualHeight);
-
-
             foreach (var icicle in _icicles)
-            {
-                double length = CurrentLength(icicle);
-                if (length < 3) continue;
-                double half = icicle.Width / 2;
-                var geometry = new StreamGeometry();
-                using (var ctx = geometry.Open())
-                {
-                    ctx.BeginFigure(new Point(icicle.X - half, HeaderOffset - 2), true, true);
-                    int steps = icicle.Jag.Length;
-                    for (int i = 0; i < steps; i++)
-                    {
-                        double t = (i + 1.0) / (steps + 1);
-                        double inset = half * (1 - t * 0.82) * icicle.Jag[i];
-                        ctx.LineTo(new Point(icicle.X - inset, HeaderOffset + Math.Round(length * t / 4) * 4), true, false);
-                    }
-                    ctx.LineTo(new Point(icicle.X, HeaderOffset + length), true, false);
-                    for (int i = steps - 1; i >= 0; i--)
-                    {
-                        double t = (i + 1.0) / (steps + 1);
-                        double inset = half * (1 - t * 0.82) * icicle.Jag[i];
-                        ctx.LineTo(new Point(icicle.X + inset, HeaderOffset + Math.Round(length * t / 4) * 4), true, false);
-                    }
-                    ctx.LineTo(new Point(icicle.X + half, HeaderOffset - 2), true, false);
-                }
-                geometry.Freeze();
-                dc.DrawGeometry(IcicleBrush, null, geometry);
-                // Bright core line for the glassy look.
-                dc.DrawLine(new Pen(SnowBrush, 1.4),
-                    new Point(icicle.X, HeaderOffset), new Point(icicle.X, HeaderOffset + length * 0.82));
-            }
-
+                DrawIcicle(dc, icicle);
             if (!AnimationsDisabled)
             {
-                foreach (var flake in _flakes)
-                    dc.DrawEllipse(SnowBrush, null,
-                        new Point(flake.X, flake.Y), flake.Radius, flake.Radius);
                 foreach (var drip in _drips)
                     dc.DrawEllipse(DripBrush, null,
                         new Point(drip.X, drip.Y), 1.8, 2.8);
             }
-
             if (_torchActive && _cursor.HasValue)
                 DrawTorch(dc, _cursor.Value);
+        }
+
+        // Blocky pixel icicle: 4px rows snapped to a 2px grid, flat
+        // ice bands, white edge highlight, blue shade side, and
+        // deterministic bubble/streak pixels inside.
+        private void DrawIcicle(DrawingContext dc, Icicle icicle)
+        {
+            double length = CurrentLength(icicle);
+            if (length < 4) return;
+            const double rowH = 4;
+            int rows = (int)Math.Ceiling(length / rowH);
+            int seed = (int)(icicle.X * 7) + (int)icicle.BaseLength;
+            for (int r = 0; r < rows; r++)
+            {
+                double t = rows <= 1 ? 0 : (double)r / (rows - 1);
+                double jag = icicle.Jag[Math.Min(icicle.Jag.Length - 1,
+                    (int)(t * icicle.Jag.Length))];
+                double half = icicle.Width / 2 * (1 - t * 0.86) * jag;
+                half = Math.Max(1, Math.Round(half / 2) * 2);
+                double x0 = Math.Round((icicle.X - half) / 2) * 2;
+                double w = half * 2;
+                double y = HeaderOffset + r * rowH;
+                int hash = (seed * 31 + r * 17) & 0x7fffffff;
+                Brush body = (hash % 5 == 0) ? IceLight
+                    : (hash % 5 == 1) ? IceDeep : IceMid;
+                dc.DrawRectangle(body, null, new Rect(x0, y, w, rowH + 0.4));
+                // Left edge highlight and right shade, pixel columns.
+                dc.DrawRectangle(IceEdge, null, new Rect(x0, y, 2, rowH + 0.4));
+                if (w >= 8)
+                    dc.DrawRectangle(IceShade, null, new Rect(x0 + w - 3, y, 3, rowH + 0.4));
+                // Bright core streak near the left third.
+                if (w >= 10)
+                    dc.DrawRectangle(IceLight, null,
+                        new Rect(x0 + Math.Round(w / 3 / 2) * 2, y, 2, rowH + 0.4));
+                // Bubbles / internal streak pixels.
+                if (hash % 7 == 0 && w >= 8)
+                {
+                    double bx = x0 + 2 + (hash % Math.Max(1, (int)w - 6));
+                    bx = Math.Round(bx / 2) * 2;
+                    dc.DrawRectangle(IceBubble, null, new Rect(bx, y, 2, rowH));
+                }
+                if (hash % 11 == 0 && w >= 12)
+                    dc.DrawRectangle(IceDeep, null,
+                        new Rect(x0 + w - 6, y, 2, rowH));
+            }
+            // Pointed tip pixel.
+            double tipY = HeaderOffset + rows * rowH;
+            dc.DrawRectangle(IceMid, null,
+                new Rect(Math.Round(icicle.X / 2) * 2 - 1, tipY, 2, 4));
         }
 
         private DateTime _lastCrack = DateTime.MinValue;
