@@ -113,8 +113,8 @@ namespace BedrockLauncher.Pages.Play.Installations
             HintText.Text = _source == "curseforge"
                 ? T("CurseForge はAPIキー必須です。console.curseforge.com で無料キーを取得して入力してね（キーはWindowsのDPAPIで暗号化してこのPCの data フォルダに保存されます。このPC・このWindowsユーザーでのみ復号できるので、data フォルダを別のPCへ移した場合はキーの再入力が必要です）。キー無しでは検索できません。",
                     "CurseForge requires an API key. Get a free key at console.curseforge.com and enter it (the key is encrypted with Windows DPAPI and stored in this PC's data folder; it can only be decrypted on this PC by this Windows user, so moving the data folder to another PC means re-entering the key). Search is unavailable without a key.")
-                : T("MCPEDL には公式APIが無いので、サイトの検索結果を解析しています。ダウンロード直リンクが無いパックは詳細ページを開きます。",
-                    "MCPEDL has no official API, so site search results are parsed. Packs without a direct download link open their detail page instead.");
+                : T("MCPEDL のサイト検索（アドオン／テクスチャパック）を使っています。ダウンロード直リンクが無いパックは詳細ページを開きます。",
+                    "Uses MCPEDL site search (add-ons / texture packs). Packs without a direct download link open their detail page instead.");
         }
 
         private void ApiKeySave_Click(object sender, RoutedEventArgs e)
@@ -252,10 +252,13 @@ namespace BedrockLauncher.Pages.Play.Installations
                 EmptyText.Text = T("見つかりませんでした。", "No results.");
                 EmptyText.Visibility = _results.Count == 0
                     ? Visibility.Visible : Visibility.Collapsed;
-                if (_results.Count > 0 &&
-                    (string.IsNullOrEmpty(StatusText.Text) ||
-                     StatusText.Text == T("検索中…", "Searching…")))
-                    SetStatus(T($"{_results.Count} 件", $"{_results.Count} result(s)"));
+                // Always replace "検索中…" once the search ends, including
+                // the zero-result case (it used to stay forever then).
+                if (string.IsNullOrEmpty(StatusText.Text) ||
+                    StatusText.Text == T("検索中…", "Searching…"))
+                    SetStatus(_results.Count > 0
+                        ? T($"{_results.Count} 件", $"{_results.Count} result(s)")
+                        : T("0 件", "0 result(s)"));
             }
             catch (Exception ex)
             {
@@ -383,6 +386,7 @@ namespace BedrockLauncher.Pages.Play.Installations
                             "このページには直接ダウンロードできるリンクがありませんでした（広告経由等）。詳細ページを開くので、そちらから落としてパックタブへドロップしてね。",
                             "No direct download link on this page (ad-gated etc.). Opening the detail page; download there and drop the file onto the pack tab."));
                         OpenUrl(listing.PageUrl);
+                        SetStatus(string.Empty);
                         return;
                     }
                 }
@@ -396,7 +400,8 @@ namespace BedrockLauncher.Pages.Play.Installations
                         T("バージョン非対応の可能性", "Possible version mismatch"),
                         T($"このパックは {_gameVersion} 対応と明記されていません。それでもダウンロードしますか？",
                           $"This pack does not list {_gameVersion} as supported. Download anyway?"));
-                    if (answer != System.Windows.Forms.DialogResult.Yes) return;
+                    if (answer != System.Windows.Forms.DialogResult.Yes)
+                    { SetStatus(string.Empty); return; }
                 }
 
                 if (string.IsNullOrEmpty(file.DownloadUrl))
@@ -404,6 +409,7 @@ namespace BedrockLauncher.Pages.Play.Installations
                     ShowError(file.NoDirectLinkReason ??
                         T("ダウンロードURLがありません。", "No download URL."));
                     OpenUrl(listing.PageUrl);
+                    SetStatus(string.Empty);
                     return;
                 }
 

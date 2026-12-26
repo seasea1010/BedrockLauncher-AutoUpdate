@@ -674,20 +674,63 @@ namespace BedrockLauncher.Handlers
             "search", "minecraft-version", "downloads",
         };
 
+        // The site is a Nuxt app now: search results are loaded client-side
+        // from its own public JSON API (the same endpoint the search page
+        // itself calls), so scraping the search HTML finds nothing.
+        // type_id: 1 = Add-On, 3 = Texture Pack.
+        private const string ApiBase = "https://api.mcpedl.com/api";
+
         public static async Task<List<PackListing>> SearchAsync(string query, string kind,
             CancellationToken ct = default)
         {
-            string url;
-            if (!string.IsNullOrWhiteSpace(query))
-                url = Base + "/?s=" + Uri.EscapeDataString(query);
-            else if (kind == "addons")
-                url = Base + "/category/mods/addons/";
-            else if (kind == "texture")
-                url = Base + "/category/texture-packs/";
-            else
-                url = Base + "/category/mods/addons/";
-            string html = await PackHttp.GetStringAsync(url, null, ct);
-            return ParseListingPage(html);
+            var results = new List<PackListing>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // Packs only: add-ons and texture packs, not maps/skins/seeds.
+            int[] typeIds = string.IsNullOrWhiteSpace(query)
+                ? new[] { kind == "texture" ? 3 : 1 }
+                : new[] { 1, 3 };
+            foreach (int typeId in typeIds)
+            {
+                string url = ApiBase + "/search/advanced?page=1&type_id=" + typeId +
+                    (string.IsNullOrWhiteSpace(query)
+                        ? "" : "&q=" + Uri.EscapeDataString(query.Trim()));
+                string text = await PackHttp.GetStringAsync(url, null, ct);
+                JObject json;
+                try { json = JObject.Parse(text); }
+                catch (Exception ex)
+                {
+                    throw new InvalidOperationException(PackBrowserL10n.T(
+                        "MCPEDL の検索応答を読み取れませんでした: ",
+                        "Could not read the MCPEDL search response: ") + ex.Message, ex);
+                }
+                foreach (var item in (json["results"] as JArray)?.OfType<JObject>()
+                         ?? Enumerable.Empty<JObject>())
+                {
+                    string slug = item["slug"]?.Value<string>();
+                    string title = item["title"]?.Value<string>();
+                    if (string.IsNullOrEmpty(slug) || string.IsNullOrEmpty(title) ||
+                        ReservedSlugs.Contains(slug) || !seen.Add(slug)) continue;
+                    var listing = new PackListing
+                    {
+                        Source = "mcpedl",
+                        Id = slug,
+                        Name = Decode(title),
+                        Author = item["display_name"]?.Value<string>(),
+                        Summary = item["summary"]?.Value<string>(),
+                        ThumbnailUrl = item["image"]?.Value<string>(),
+                        PageUrl = Base + "/" + slug + "/",
+                        Downloads = item["downloadCount"]?.Value<long>() ?? 0,
+                        Category = (item["cf_tags"] as JArray)?.OfType<JObject>()
+                            .FirstOrDefault()?["name"]?.Value<string>(),
+                    };
+                    if (DateTime.TryParse(item["updated_at"]?.Value<string>(),
+                            CultureInfo.InvariantCulture,
+                            DateTimeStyles.AdjustToUniversal, out var updated))
+                        listing.Updated = updated;
+                    results.Add(listing);
+                }
+            }
+            return results.Take(40).ToList();
         }
 
         internal static List<PackListing> ParseListingPage(string html)
