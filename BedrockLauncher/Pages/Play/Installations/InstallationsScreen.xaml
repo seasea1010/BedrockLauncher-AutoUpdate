@@ -89,7 +89,7 @@
                 <RowDefinition/>
             </Grid.RowDefinitions>
             <Grid Margin="24,14,24,6">
-                <Button x:Name="NewInstallationButton" Content="{DynamicResource InstallationsPage_AddButton}" IsEnabled="{Binding Source={x:Static viewModels:MainDataModel.Default}, Path=ProgressBarState.AllowEditing, Mode=OneWay}" Height="36" MinWidth="110" Click="NewInstallationButton_Click" HorizontalAlignment="Left" Style="{DynamicResource DialogButton_LightGray}" Margin="0"/>
+                <Button x:Name="NewInstallationButton" Content="{DynamicResource InstallationsPage_AddButton}" IsEnabled="{Binding Source={x:Static viewModels:MainDataModel.Default}, Path=ProgressBarState.AllowEditing, Mode=OneWay}" Height="36" MinWidth="110" Click="NewInstallationButton_Click" HorizontalAlignment="Left" Style="{DynamicResource DialogButton_Green}" Margin="0"/>
             </Grid>
             <ListView x:Name="InstallationsList" ItemsSource="{Binding Source={StaticResource InstallationsSource4}, IsAsync=True}" SourceUpdated="InstallationsList_SourceUpdated" SelectionMode="Single" Grid.Row="1" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch" ScrollViewer.VerticalScrollBarVisibility="Visible" MinWidth="0" Padding="24,0,24,16" Margin="0">
                 <ListView.ItemTemplate>

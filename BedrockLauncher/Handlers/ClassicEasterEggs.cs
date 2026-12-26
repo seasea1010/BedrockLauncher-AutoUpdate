@@ -12,7 +12,7 @@ namespace BedrockLauncher.Handlers
     /// Easter eggs from the old official Minecraft Launcher, always on:
     /// hovering the big play button for a few seconds makes a random
     /// mob peek in at the bottom-right; a translucent creeper face sits
-    /// in the top-left corner (1 in 11 launches it is a shrug instead)
+    /// in the top-right corner (1 in 11 launches it is a shrug instead)
     /// and clicking it toggles a white inverted version; Ctrl+B plays
     /// a synthesized experience-orb ping (no external audio assets).
     /// Drawn by one click-through overlay; input is observed, never
@@ -28,7 +28,17 @@ namespace BedrockLauncher.Handlers
         internal static readonly bool ShowShrug = Random.Next(11) == 0;
         internal static bool Inverted;
 
-        internal const double FaceX = 8, FaceY = 8, FaceSize = 30;
+        internal const double FaceMargin = 8, FaceY = 8, FaceSize = 30;
+
+        // Top-right corner of the client area. The window uses the
+        // standard Windows caption, so the minimize/maximize/close
+        // buttons sit outside this area and never overlap the face.
+        internal static Rect FaceRect(double width)
+        {
+            double w = ShowShrug ? 78 : FaceSize;
+            return new Rect(Math.Max(0, width - FaceMargin - w),
+                FaceY, w, FaceSize);
+        }
 
         public static void Attach(Page page, Grid rootGrid)
         {
@@ -47,11 +57,11 @@ namespace BedrockLauncher.Handlers
                 page.PreviewMouseDown += (s, e) =>
                 {
                     var pos = e.GetPosition(rootGrid);
-                    if (pos.X >= FaceX && pos.X <= FaceX + FaceSize &&
-                        pos.Y >= FaceY && pos.Y <= FaceY + FaceSize)
+                    if (FaceRect(rootGrid.ActualWidth).Contains(pos))
                     {
                         Inverted = !Inverted;
                         _overlay.InvalidateVisual();
+                        ShowFaceToast();
                     }
                 };
                 page.PreviewKeyDown += (s, e) =>
@@ -80,6 +90,45 @@ namespace BedrockLauncher.Handlers
             catch (Exception ex)
             {
                 Trace.WriteLine("ClassicEasterEggs attach failed: " + ex);
+            }
+        }
+
+        private static DateTime _lastFaceToast = DateTime.MinValue;
+
+        /// <summary>
+        /// Advancement-style toast for clicking the corner face.
+        /// Display only: no new egg is recorded, so the 188 total and
+        /// the discovered count stay exactly as they are. A short
+        /// cooldown keeps rapid clicking from queueing a stack.
+        /// </summary>
+        private static void ShowFaceToast()
+        {
+            try
+            {
+                if ((DateTime.Now - _lastFaceToast).TotalSeconds < 5)
+                    return;
+                _lastFaceToast = DateTime.Now;
+                bool ja = System.Globalization.CultureInfo
+                    .CurrentUICulture.TwoLetterISOLanguageName == "ja";
+                string title = (ja
+                    ? "実績を達成しました！ "
+                    : "Advancement made! ") +
+                    EasterEggs.DiscoveredCount + "/" +
+                    EasterEggs.TotalCount;
+                string body = ShowShrug
+                    ? (ja
+                        ? "¯\\_(ツ)_/¯\n11分の1の顔を見つけた"
+                        : "¯\\_(ツ)_/¯\nYou found the 1-in-11 face")
+                    : (ja
+                        ? "クリーパー接近中\n右上の顔をクリックした"
+                        : "Creeper Approaching\nYou clicked the corner face");
+                InAppToast.Show(title, body, seconds: 5,
+                    iconGlyph: "★");
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine("ClassicEasterEggs toast failed: " +
+                    ex.Message);
             }
         }
 
@@ -141,7 +190,7 @@ namespace BedrockLauncher.Handlers
     }
 
     /// <summary>
-    /// Click-through overlay: creeper face / shrug in the top-left and
+    /// Click-through overlay: creeper face / shrug in the top-right and
     /// the random mob that peeks in after hovering the play button.
     /// </summary>
     internal sealed class ClassicOverlay : FrameworkElement
@@ -282,7 +331,8 @@ namespace BedrockLauncher.Handlers
 
         private void DrawCornerFace(DrawingContext dc)
         {
-            double x = ClassicEasterEggs.FaceX, y = ClassicEasterEggs.FaceY;
+            var rect = ClassicEasterEggs.FaceRect(ActualWidth);
+            double x = rect.X, y = rect.Y;
             double s = ClassicEasterEggs.FaceSize;
             dc.PushOpacity(0.20);
             try
@@ -295,7 +345,8 @@ namespace BedrockLauncher.Handlers
                         new Typeface("Segoe UI"), 13,
                         ClassicEasterEggs.Inverted ? Brushes.Black : Brushes.White,
                         1.0);
-                    dc.DrawText(text, new Point(x, y + 10));
+                    dc.DrawText(text, new Point(
+                        x + rect.Width - text.Width, y + 10));
                     return;
                 }
                 DrawCreeperFace(dc, x, y, s, ClassicEasterEggs.Inverted);

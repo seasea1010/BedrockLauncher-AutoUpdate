@@ -1,4 +1,4 @@
-﻿<Page x:Class="BedrockLauncher.Pages.Settings.Versions.VersionsPage"
+<Page x:Class="BedrockLauncher.Pages.Settings.Versions.VersionsPage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
@@ -67,7 +67,7 @@
                         </StackPanel>
                     </StackPanel>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <Button FontSize="14" HorizontalAlignment="Right" x:Name="RefreshButton" IsEnabled="{Binding IsVersionsUpdating, UpdateSourceTrigger=PropertyChanged, Converter={StaticResource InverseBooleanConverter}}" Click="RefreshButton_Click" Content="{DynamicResource GeneralText_Refresh}" Style="{DynamicResource DialogButton_Green}" Height="34" MinWidth="122"/>
+                        <Button FontSize="14" HorizontalAlignment="Right" x:Name="RefreshButton" IsEnabled="{Binding IsVersionsUpdating, UpdateSourceTrigger=PropertyChanged, Converter={StaticResource InverseBooleanConverter}}" Click="RefreshButton_Click" Content="{DynamicResource GeneralText_Refresh}" Style="{DynamicResource DialogButton_LightGray}" Height="34" MinWidth="122"/>
                         <Button FontSize="14" HorizontalAlignment="Right" x:Name="AddButton" IsEnabled="{Binding IsVersionsUpdating, UpdateSourceTrigger=PropertyChanged, Converter={StaticResource InverseBooleanConverter}}" Click="AddButton_Click" Content="{DynamicResource VersionsPage_InstallVersion}" Style="{DynamicResource DialogButton}" Height="34" MinWidth="122" Margin="0,8,0,0"/>
                     </StackPanel>
                 </Grid>

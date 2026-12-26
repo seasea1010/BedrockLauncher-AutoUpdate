@@ -222,7 +222,7 @@
         </StackPanel>
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Grid.Row="5" Height="45" Margin="15,0">
-            <Button Click="CloseButton_Click" Content="{DynamicResource Feature2_Close}" Style="{DynamicResource DialogButton_Green}"/>
+            <Button Click="CloseButton_Click" Content="{DynamicResource Feature2_Close}" Style="{DynamicResource DialogButton_LightGray}"/>
         </StackPanel>
     </Grid>
 </Page>

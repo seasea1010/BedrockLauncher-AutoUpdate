@@ -62,6 +62,7 @@ namespace BedrockLauncher.Handlers
                 using (Process helper = platform.LaunchHelperProcess)
                     process = await WaitForPackageProcess(v, package.FullName, helper, GdkProcessStartTimeout);
 
+                RecordLastPlayed();
                 LogGdk($"Launch: OK (process {process.Id}, package {package.FullName})");
 
                 if (keepLauncherOpen)

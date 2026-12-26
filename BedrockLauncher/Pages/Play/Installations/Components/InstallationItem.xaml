@@ -43,28 +43,28 @@
         </Grid>
         <StackPanel Orientation="Horizontal" Grid.Row="2" Grid.Column="1" Margin="0" VerticalAlignment="Center" HorizontalAlignment="Right" x:Name="ButtonPanel" Visibility="Visible">
             <Button x:Name="Play" Click="Play_Click" IsEnabled="{Binding Source={x:Static viewModels:MainDataModel.Default}, Path=ProgressBarState.AllowEditing, Mode=OneWay}" Content="{DynamicResource InstallationsPage_PlayButton}" Style="{DynamicResource DialogButton_Green}" Height="36" MinWidth="96" Margin="0,0,8,0"></Button>
-            <Button x:Name="Folder" Click="Folder_Click" VerticalContentAlignment="Stretch" HorizontalContentAlignment="Stretch" FontWeight="Bold" Style="{DynamicResource DialogButton_LightGray}" Width="40" Height="36" Margin="0,0,8,0" Padding="0">
+            <Button x:Name="Folder" Click="Folder_Click" VerticalContentAlignment="Stretch" HorizontalContentAlignment="Stretch" FontWeight="Bold" Style="{DynamicResource DialogButton_Green}" Width="40" Height="36" Margin="0,0,8,0" Padding="0">
                 <Button.Content>
                     <Grid Width="16" Height="16">
-                        <Path Stretch="Uniform" Fill="#FF262626" StrokeThickness="0" Data="{DynamicResource FolderIcon}"/>
+                        <Path Stretch="Uniform" Fill="#FFFFFFFF" StrokeThickness="0" Data="{DynamicResource FolderIcon}"/>
                     </Grid>
                 </Button.Content>
             </Button>
-            <Button x:Name="MoveUp" Click="MoveUp_Click" VerticalContentAlignment="Stretch" HorizontalContentAlignment="Stretch" FontWeight="Bold" Style="{DynamicResource DialogButton_LightGray}" Width="40" Height="36" Margin="0,0,8,0" Padding="0">
+            <Button x:Name="MoveUp" Click="MoveUp_Click" VerticalContentAlignment="Stretch" HorizontalContentAlignment="Stretch" FontWeight="Bold" Style="{DynamicResource DialogButton_Green}" Width="40" Height="36" Margin="0,0,8,0" Padding="0">
                 <Button.Content>
                     <Grid Width="16" Height="16">
-                        <Path Stretch="Uniform" Fill="#FF262626" StrokeThickness="0" Data="{DynamicResource UpArrowIcon}"/>
+                        <Path Stretch="Uniform" Fill="#FFFFFFFF" StrokeThickness="0" Data="{DynamicResource UpArrowIcon}"/>
                     </Grid>
                 </Button.Content>
             </Button>
-            <Button x:Name="MoveDown" Click="MoveDown_Click" VerticalContentAlignment="Stretch" HorizontalContentAlignment="Stretch" FontWeight="Bold" Style="{DynamicResource DialogButton_LightGray}" Width="40" Height="36" Margin="0,0,8,0" Padding="0">
+            <Button x:Name="MoveDown" Click="MoveDown_Click" VerticalContentAlignment="Stretch" HorizontalContentAlignment="Stretch" FontWeight="Bold" Style="{DynamicResource DialogButton_Green}" Width="40" Height="36" Margin="0,0,8,0" Padding="0">
                 <Button.Content>
                     <Grid Width="16" Height="16">
-                        <Path Stretch="Uniform" Fill="#FF262626" StrokeThickness="0" Data="{DynamicResource DownArrowIcon}"/>
+                        <Path Stretch="Uniform" Fill="#FFFFFFFF" StrokeThickness="0" Data="{DynamicResource DownArrowIcon}"/>
                     </Grid>
                 </Button.Content>
             </Button>
-            <Button x:Name="More" FontWeight="Bold" Style="{DynamicResource DialogButton_LightGray}" Click="More_Click" Width="40" Height="36" Margin="0" Padding="0" Content="&#8230;" FontSize="16">
+            <Button x:Name="More" FontWeight="Bold" Style="{DynamicResource DialogButton_Green}" Click="More_Click" Width="40" Height="36" Margin="0" Padding="0" Content="&#8230;" FontSize="16">
                 <Button.ContextMenu>
                     <ContextMenu Closed="ContextMenu_Closed" Style="{DynamicResource NoCheckboxContextMenu}">
                         <MenuItem Header="{DynamicResource GeneralText_Edit}" IsEnabled="{Binding Source={x:Static viewModels:MainDataModel.Default}, Path=ProgressBarState.AllowEditing, Mode=OneWay}" Name="EditInstallationButton" Click="EditInstallationButton_Click"  Visibility="{Binding ReadOnly, Converter={StaticResource VisibleIfTrueConverter}, ConverterParameter=Inverted}"></MenuItem>

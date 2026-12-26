@@ -1,7 +1,12 @@
 using BedrockLauncher.Handlers;
+using Microsoft.Win32;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -74,6 +79,82 @@ namespace BedrockLauncher.Pages.Settings
             Refresh();
         }
 
+        private void ExportJson_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new SaveFileDialog
+            {
+                Title = L("実績一覧をJSONで書き出す",
+                          "Export achievements as JSON"),
+                Filter = "JSON (*.json)|*.json",
+                DefaultExt = ".json",
+                AddExtension = true,
+                FileName = "bedrocklauncher-achievements-" +
+                    DateTime.Now.ToString("yyyyMMdd-HHmmss",
+                        CultureInfo.InvariantCulture) + ".json"
+            };
+            if (dialog.ShowDialog() != true) return;
+
+            try
+            {
+                var items = EasterEggs.GetAchievements();
+                var root = new JObject
+                {
+                    ["exportedAt"] = DateTimeOffset.Now.ToString("o",
+                        CultureInfo.InvariantCulture),
+                    ["progress"] = new JObject
+                    {
+                        ["discovered"] = EasterEggs.DiscoveredCount,
+                        ["total"] = EasterEggs.TotalCount
+                    },
+                    ["achievements"] = new JArray(items.Select(a =>
+                        new JObject
+                        {
+                            ["id"] = a.Id,
+                            ["name"] = new JObject
+                            {
+                                ["ja"] = a.NameJa,
+                                ["en"] = a.NameEn
+                            },
+                            ["description"] = new JObject
+                            {
+                                ["ja"] = a.MessageJa,
+                                ["en"] = a.MessageEn
+                            },
+                            ["hint"] = new JObject
+                            {
+                                ["ja"] = a.HintJa,
+                                ["en"] = a.HintEn
+                            },
+                            ["category"] = new JObject
+                            {
+                                ["ja"] = a.CategoryJa,
+                                ["en"] = a.CategoryEn
+                            },
+                            ["unlocked"] = a.IsDiscovered,
+                            ["unlockedAt"] = a.DiscoveredAtUtc.HasValue
+                                ? new JValue(new DateTimeOffset(
+                                    DateTime.SpecifyKind(
+                                        a.DiscoveredAtUtc.Value,
+                                        DateTimeKind.Utc)).ToString("o",
+                                    CultureInfo.InvariantCulture))
+                                : JValue.CreateNull()
+                        }))
+                };
+                File.WriteAllText(dialog.FileName,
+                    root.ToString(Formatting.Indented) + Environment.NewLine,
+                    new UTF8Encoding(false));
+                UiFeedback.Info(
+                    "実績一覧を書き出したよ:\n" + dialog.FileName,
+                    "Achievements exported:\n" + dialog.FileName);
+            }
+            catch (Exception ex)
+            {
+                UiFeedback.Warn(
+                    "JSONの書き出しに失敗したよ: " + ex.Message,
+                    "Failed to export JSON: " + ex.Message);
+            }
+        }
+
         private void Refresh()
         {
             bool ja = IsJapanese;
@@ -101,6 +182,7 @@ namespace BedrockLauncher.Pages.Settings
             SetFilterButton(FilterLockedButton,
                 L("未解除", "Locked") + " (" + (total - found) + ")",
                 _filter == Filter.Locked);
+            ExportJsonButton.Content = L("JSONで書き出す", "Export JSON");
 
             RefreshList();
         }

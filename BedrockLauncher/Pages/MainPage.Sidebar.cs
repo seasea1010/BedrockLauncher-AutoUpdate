@@ -84,6 +84,30 @@ namespace BedrockLauncher.Pages
                 _sidebarBody.Children.Add(_sbLastPlayed);
                 _sbLastPlayedDate = MakeSidebarText(11, false, secondary: true);
                 _sidebarBody.Children.Add(_sbLastPlayedDate);
+                // Right-click clears a wrong last-played record.
+                var clearMenu = new ContextMenu();
+                var clearItem = new MenuItem
+                {
+                    Header = ST("この記録を消す", "Clear this record"),
+                };
+                clearItem.Click += (s, e) =>
+                {
+                    try
+                    {
+                        if (_sbLastInstallation == null) return;
+                        _sbLastInstallation.LastPlayed = default(DateTime);
+                        MainDataModel.Default.Config.Save();
+                        RefreshSidebarLastPlayed();
+                    }
+                    catch (Exception ex)
+                    {
+                        Trace.WriteLine("Clear last played failed: " + ex.Message);
+                    }
+                };
+                clearMenu.Items.Add(clearItem);
+                _sbLastPlayed.ContextMenu = clearMenu;
+                _sbLastPlayedDate.ContextMenu = clearMenu;
+                _sbLastPlayed.ToolTip = ST("右クリックで記録を消せるよ", "Right-click to clear this record");
                 // The launcher's own green play button (image panels).
                 _sbPlayButton = new Button
                 {

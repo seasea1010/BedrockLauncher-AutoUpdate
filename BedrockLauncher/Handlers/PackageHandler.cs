@@ -164,8 +164,35 @@ namespace BedrockLauncher.Handlers
         /// UWP: download → extract → register → validate registration → launch.
         /// GDK: required package → entitlement → exact install → validation → launch helper → launch (PackageHandler.Gdk.cs).
         /// </summary>
-        public async Task Play(BLProfile profile, MCVersion v, string dirPath, bool keepLauncherOpen, bool launchEditor)
+        // Installation whose LastPlayed is recorded once the game actually
+        // starts (see RecordLastPlayed). Set per Play call, cleared after.
+        private BLInstallation _pendingLastPlayed;
+        private bool _pendingLastPlayedIsEditor;
+
+        private void RecordLastPlayed()
         {
+            try
+            {
+                if (_pendingLastPlayed == null || _pendingLastPlayedIsEditor) return;
+                MainDataModel.Default.Config.Installation_UpdateLP(_pendingLastPlayed);
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine("RecordLastPlayed failed: " + ex.Message);
+            }
+            finally
+            {
+                _pendingLastPlayed = null;
+            }
+        }
+
+        public async Task Play(BLProfile profile, MCVersion v, string dirPath, bool keepLauncherOpen, bool launchEditor,
+            BLInstallation installation = null)
+        {
+            _pendingLastPlayed = installation;
+            _pendingLastPlayedIsEditor = launchEditor;
+            try
+            {
             // Optional pre-play save backup (off by default); a failure warns
             // but never blocks play.
             await AutoBackupBeforePlay.MaybeRunAsync(dirPath);
@@ -194,6 +221,12 @@ namespace BedrockLauncher.Handlers
                         new InvalidOperationException($"Minecraft {v.Name} has an unknown package type ({v.PackageType}).")));
                     break;
             }
+            }
+            finally
+            {
+                // Aborted/failed launches record nothing.
+                _pendingLastPlayed = null;
+            }
         }
 
         /// <summary>UWP launch. The registered package of the family must be the selected version's loose registration.</summary>
@@ -208,6 +241,7 @@ namespace BedrockLauncher.Handlers
 
                 if (!LaunchEditor && await TryLaunchPackageActivation(v, KeepLauncherOpen))
                 {
+                    RecordLastPlayed();
                     Trace.WriteLine("App launch finished through package activation fallback.");
                     if (!KeepLauncherOpen)
                     {
@@ -221,6 +255,7 @@ namespace BedrockLauncher.Handlers
                 Uri launchUri = LaunchEditor ? Constants.GetEditorUri(v.Type) : Constants.GetLaunchUri(v.Type);
                 if (await TryLaunchUriInPackage(launchUri, Constants.GetPackageFamily(v.Type)))
                 {
+                    RecordLastPlayed();
                     Trace.WriteLine("App launch finished!");
                     if (!KeepLauncherOpen)
                     {

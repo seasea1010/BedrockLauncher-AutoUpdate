@@ -1028,6 +1028,9 @@ namespace BedrockLauncher.Pages.Settings
             var buttons = new WrapPanel();
             _logCombo = new ComboBox
             {
+                Style = TryFindResource("GenericComboBoxStyle") as Style,
+                ItemContainerStyle = TryFindResource("GenericComboBoxItemStyle") as Style,
+                Foreground = Brushes.White,
                 MinWidth = 340,
                 Height = 30,
                 Margin = new Thickness(0, 0, 8, 8),
