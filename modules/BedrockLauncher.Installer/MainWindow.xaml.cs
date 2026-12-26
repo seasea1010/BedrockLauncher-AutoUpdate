@@ -535,6 +535,133 @@ namespace BedrockLauncher.Installer
             }
         }
 
+        private enum RunningChoice { CloseAndContinue, Retry, Cancel }
+
+        /// <summary>
+        /// While the launcher (or its auto-updater) is running from the
+        /// install folder, offer to close it for the user: "Close and
+        /// continue" sends a normal close signal (WM_CLOSE, never a
+        /// force-kill) and waits; if it still has not closed after the
+        /// wait (game running, confirmation dialog, windowless updater)
+        /// the dialog comes back explaining that. "Retry" re-checks
+        /// after the user closes it manually, "Cancel" gives up.
+        /// Returns true once nothing is running from the folder.
+        /// </summary>
+        private async Task<bool> WaitUntilLauncherClosedAsync(string installDir)
+        {
+            bool closeAttempted = false;
+            while (InstallerEngine.IsLauncherRunningFrom(installDir))
+            {
+                var choice = ShowRunningDialog(closeAttempted);
+                if (choice == RunningChoice.Cancel)
+                    return false;
+                if (choice == RunningChoice.Retry)
+                    continue;
+
+                closeAttempted = true;
+                // Show the busy page while waiting so the window does
+                // not look frozen; cancelling the close wait itself is
+                // not offered (it times out back into the dialog), so
+                // the cancel button is disabled for the duration.
+                _busy = true;
+                InstallingTitle.Text = Strings.Get("RunningTitle");
+                InstallErrorText.Visibility = Visibility.Collapsed;
+                OpenLogButton.Visibility = Visibility.Collapsed;
+                InstallProgressBar.Value = 0;
+                ProgressPercentText.Text = string.Empty;
+                CurrentFileText.Text = Strings.Get("ClosingBody");
+                CancelButton.IsEnabled = false;
+                ShowPage(Page.Installing);
+                try
+                {
+                    await InstallerEngine.RequestCloseAndWaitAsync(
+                        installDir, TimeSpan.FromSeconds(15));
+                }
+                finally
+                {
+                    _busy = false;
+                    CancelButton.IsEnabled = true;
+                }
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Modal dialog matching the installer's own styles, with the
+        /// three choices named exactly as the body text names them.
+        /// </summary>
+        private RunningChoice ShowRunningDialog(bool closeAttempted)
+        {
+            var choice = RunningChoice.Cancel;
+            var dialog = new Window
+            {
+                Title = Strings.Get("RunningTitle"),
+                Owner = this,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                ResizeMode = ResizeMode.NoResize,
+                SizeToContent = SizeToContent.WidthAndHeight,
+                MaxWidth = 560,
+                ShowInTaskbar = false,
+                Background = (Brush)FindResource("Background.Dialog"),
+            };
+
+            var body = new TextBlock
+            {
+                Text = Strings.Get(closeAttempted
+                    ? "RunningBodyCloseFailed" : "RunningBody"),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(20, 18, 20, 6),
+            };
+            body.SetResourceReference(FrameworkElement.StyleProperty, "PageBody");
+            // Pick up the main window's high-contrast overrides, which
+            // the dialog would not otherwise inherit.
+            body.Foreground = (Brush)FindResource("PrimaryText.Foreground");
+
+            var buttons = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(12, 6, 12, 12),
+            };
+
+            Button MakeButton(string textKey, string styleKey,
+                              RunningChoice result, bool isDefault = false,
+                              bool isCancel = false)
+            {
+                var button = new Button
+                {
+                    Content = Strings.Get(textKey),
+                    MinWidth = 110,
+                    Height = 36,
+                    IsDefault = isDefault,
+                    IsCancel = isCancel,
+                };
+                button.SetResourceReference(FrameworkElement.StyleProperty, styleKey);
+                button.Click += (_, _) =>
+                {
+                    choice = result;
+                    dialog.Close();
+                };
+                return button;
+            }
+
+            buttons.Children.Add(MakeButton(
+                "CloseAndContinue", "DialogButton_Green",
+                RunningChoice.CloseAndContinue, isDefault: true));
+            buttons.Children.Add(MakeButton(
+                "Retry", "DialogButton", RunningChoice.Retry));
+            buttons.Children.Add(MakeButton(
+                "Cancel", "DialogButton", RunningChoice.Cancel,
+                isCancel: true));
+
+            var panel = new StackPanel();
+            panel.Children.Add(body);
+            panel.Children.Add(buttons);
+            dialog.Content = panel;
+            dialog.ShowDialog();
+            return choice;
+        }
+
         private async Task RunInstallAsync(InstallMode requestedMode)
         {
             string installDir = InstallPathBox.Text.Trim();
@@ -558,16 +685,10 @@ namespace BedrockLauncher.Installer
                 return;
             }
 
-            while (InstallerEngine.IsLauncherRunningFrom(installDir))
+            if (!await WaitUntilLauncherClosedAsync(installDir))
             {
-                var answer = MessageBox.Show(
-                    Strings.Get("RunningBody"), Strings.Get("RunningTitle"),
-                    MessageBoxButton.OKCancel, MessageBoxImage.Warning);
-                if (answer != MessageBoxResult.OK)
-                {
-                    ShowPage(Page.Options);
-                    return;
-                }
+                ShowPage(Page.Options);
+                return;
             }
 
             BeginBusy(Strings.Get("InstallingTitle"));
@@ -612,6 +733,12 @@ namespace BedrockLauncher.Installer
             string installDir = MaintenanceDirectory;
             _uninstalling = true;
             bool keepData = UninstallKeepDataCheck.IsChecked == true;
+
+            if (!await WaitUntilLauncherClosedAsync(installDir))
+            {
+                ShowPage(Page.Maintenance);
+                return;
+            }
 
             BeginBusy(Strings.Get("UninstallingTitle"));
             try

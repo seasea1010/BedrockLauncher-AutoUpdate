@@ -64,10 +64,27 @@ namespace BedrockLauncher.Installer
             ["RuntimeDownload"] = ("ランタイムをダウンロード", "Download the runtime"),
             ["RunningTitle"] = ("BedrockLauncher が起動中です", "BedrockLauncher is running"),
             ["RunningBody"] = (
-                "インストール先の BedrockLauncher（または自動更新）が起動しています。" +
-                "閉じてから「再試行」を押してください（強制終了はしません）。",
-                "BedrockLauncher (or its auto-updater) is running from the install folder. " +
-                "Close it, then press Retry (it will not be force-closed)."),
+                "インストール先の BedrockLauncher（または自動更新）が起動しています。\n\n" +
+                "「閉じて続行」を押すと、通常の終了信号を送って閉じます（強制終了はしません。" +
+                "ゲーム実行中などで閉じられない場合はそのまま残ります）。\n" +
+                "自分で閉じた場合は「再試行」を押してください。",
+                "BedrockLauncher (or its auto-updater) is running from the install folder.\n\n" +
+                "Press \"Close and continue\" to send it a normal close signal " +
+                "(it will not be force-closed; if it cannot close, e.g. while a game is " +
+                "running, it stays open).\n" +
+                "If you close it yourself, press Retry."),
+            ["RunningBodyCloseFailed"] = (
+                "まだ閉じていません。ゲームが実行中だったり、確認ダイアログが開いていると" +
+                "閉じられないことがあります。\n\n" +
+                "手動で閉じてから「再試行」を押すか、もう一度「閉じて続行」を押してください" +
+                "（強制終了はしません）。",
+                "It is still running. It may not be able to close while a game is running " +
+                "or a confirmation dialog is open.\n\n" +
+                "Close it manually and press Retry, or press \"Close and continue\" again " +
+                "(it will not be force-closed)."),
+            ["CloseAndContinue"] = ("閉じて続行", "Close and continue"),
+            ["ClosingBody"] = ("BedrockLauncher を閉じています…",
+                               "Closing BedrockLauncher…"),
             ["ErrorTitle"] = ("インストールに失敗しました", "Installation failed"),
             ["PayloadMissing"] = (
                 "インストーラーにペイロード（payload.zip）が含まれていません。" +
@@ -187,9 +204,9 @@ namespace BedrockLauncher.Installer
                 "A file already exists at the install location: {0}"),
             ["DataPathIsFile"] = (
                 "インストール先の data がフォルダーではなくファイルになっています: {0}\n" +
-                "そのファイルを移動してから再試行してください（インストーラーは消しません）。",
+                "そのファイルを移動してから、もう一度「次へ」を押してください（インストーラーは消しません）。",
                 "The data entry in the install folder is a file, not a folder: {0}\n" +
-                "Please move that file away and retry (the installer will not delete it)."),
+                "Please move that file away, then press Next again (the installer will not delete it)."),
             ["PathTooLong"] = (
                 "インストール先のパスが長すぎます（{1} 文字）: {0}\n" +
                 "ショートカットやアンインストーラーが扱えないため、短いパスを選んでください。",

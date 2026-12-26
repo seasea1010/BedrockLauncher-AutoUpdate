@@ -593,14 +593,35 @@ namespace BedrockLauncher.Installer
         /// </summary>
         public static bool IsLauncherRunningFrom(string installDirectory)
         {
+            var confirmed = GetRunningProcessesFrom(installDirectory,
+                                                    out bool unreadableSuspect);
+            foreach (var process in confirmed) process.Dispose();
+            return confirmed.Count > 0 || unreadableSuspect;
+        }
+
+        /// <summary>
+        /// Processes confirmed (by executable path) to run from inside
+        /// this folder. The caller owns and must dispose them.
+        /// <paramref name="unreadableSuspect"/> is set when a
+        /// BedrockLauncher process exists whose path cannot be read
+        /// (elevated / another session) while this folder holds an exe:
+        /// it might be this copy, so installs block, but it is never
+        /// signalled because it might equally be a different copy.
+        /// </summary>
+        private static List<Process> GetRunningProcessesFrom(
+            string installDirectory, out bool unreadableSuspect)
+        {
+            unreadableSuspect = false;
+            var result = new List<Process>();
             string installDir;
             try { installDir = NormalizePath(installDirectory); }
-            catch { return false; }
+            catch { return result; }
             string targetExe = Path.Combine(installDir, PayloadInfo.LauncherExeName);
             int selfId = Process.GetCurrentProcess().Id;
 
             foreach (var process in Process.GetProcesses())
             {
+                bool keep = false;
                 try
                 {
                     if (process.Id == selfId) continue;
@@ -614,7 +635,7 @@ namespace BedrockLauncher.Installer
                             string.Equals(process.ProcessName, "BedrockLauncher",
                                           StringComparison.OrdinalIgnoreCase) &&
                             File.Exists(targetExe))
-                            return true;
+                            unreadableSuspect = true;
                         continue;
                     }
                     if (string.IsNullOrEmpty(path)) continue;
@@ -622,12 +643,118 @@ namespace BedrockLauncher.Installer
                     try { full = NormalizePath(path); }
                     catch { continue; }
                     if (PathsEqual(full, targetExe) || IsUnder(installDir, full))
-                        return true;
+                    {
+                        result.Add(process);
+                        keep = true;
+                    }
                 }
                 catch { /* process vanished mid-scan */ }
-                finally { process.Dispose(); }
+                finally { if (!keep) process.Dispose(); }
             }
-            return false;
+            return result;
+        }
+
+        /// <summary>
+        /// Sends a normal close signal (WM_CLOSE to every top-level
+        /// window, i.e. the same as clicking the window's X button) to
+        /// every process confirmed to run from this folder, then waits
+        /// up to <paramref name="timeout"/> for them to exit. Never
+        /// force-kills: if the launcher refuses (game running, a
+        /// confirmation dialog, ...) it simply stays open and this
+        /// returns false so the caller can ask again. Processes whose
+        /// path cannot be read are not signalled (see
+        /// GetRunningProcessesFrom), and a windowless process (e.g. a
+        /// console auto-updater) cannot receive WM_CLOSE, so it also
+        /// just times out into the retry dialog.
+        /// </summary>
+        public static async Task<bool> RequestCloseAndWaitAsync(
+            string installDirectory, TimeSpan timeout)
+        {
+            var processes = GetRunningProcessesFrom(installDirectory, out _);
+            try
+            {
+                foreach (var process in processes)
+                {
+                    try
+                    {
+                        if (process.HasExited) continue;
+                        int signalled = PostCloseToProcessWindows(process.Id);
+                        if (signalled == 0)
+                        {
+                            // No top-level window found (hidden to tray
+                            // with no window, or windowless): fall back
+                            // to the main-window handle if there is one.
+                            try { process.CloseMainWindow(); } catch { }
+                        }
+                        InstallLog.Write(
+                            "Sent close signal to process {0} ({1}), {2} window(s).",
+                            process.Id, SafeProcessName(process), signalled);
+                    }
+                    catch { /* process vanished; the wait below decides */ }
+                }
+            }
+            finally
+            {
+                foreach (var process in processes) process.Dispose();
+            }
+
+            var deadline = DateTime.UtcNow + timeout;
+            while (IsLauncherRunningFrom(installDirectory))
+            {
+                if (DateTime.UtcNow >= deadline)
+                {
+                    InstallLog.Write(
+                        "Launcher still running after close signal; not force-closing.");
+                    return false;
+                }
+                await Task.Delay(250).ConfigureAwait(false);
+            }
+            return true;
+        }
+
+        private static string SafeProcessName(Process process)
+        {
+            try { return process.ProcessName; }
+            catch { return "?"; }
+        }
+
+        private const uint WmClose = 0x0010;
+
+        private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc,
+                                               IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd,
+                                                            out uint processId);
+
+        [DllImport("user32.dll")]
+        private static extern bool PostMessage(IntPtr hWnd, uint msg,
+                                               IntPtr wParam, IntPtr lParam);
+
+        /// <summary>
+        /// Posts WM_CLOSE to every top-level window of the process
+        /// (visible or hidden, so a tray-hidden launcher is reached
+        /// too). Returns how many windows were signalled.
+        /// </summary>
+        private static int PostCloseToProcessWindows(int processId)
+        {
+            int signalled = 0;
+            try
+            {
+                EnumWindows((hWnd, _) =>
+                {
+                    GetWindowThreadProcessId(hWnd, out uint ownerId);
+                    if (ownerId == (uint)processId &&
+                        PostMessage(hWnd, WmClose, IntPtr.Zero, IntPtr.Zero))
+                        signalled++;
+                    return true;
+                }, IntPtr.Zero);
+            }
+            catch { /* signalling is best-effort; the wait decides */ }
+            return signalled;
         }
 
         public static bool IsDotNet10DesktopRuntimePresent()
