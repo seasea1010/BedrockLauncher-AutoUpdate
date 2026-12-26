@@ -57,7 +57,10 @@ namespace BedrockLauncher.Installer
                 ? _args.InstallDirectory
                 : _existing?.Directory ?? InstallerEngine.DefaultInstallDirectory;
             DesktopShortcutCheck.IsChecked = _args.DesktopShortcut;
-            LaunchAfterCheck.IsChecked = _args.LaunchAfter;
+            // GUI default is "launch when finished" (as the XAML
+            // declares); /Launch is the silent-mode opt-in and there is
+            // no /NoLaunch, so the arg must not force the box off here.
+            LaunchAfterCheck.IsChecked = true;
             if (!string.IsNullOrWhiteSpace(_args.MigrateDataFrom))
             {
                 MigrateDataCheck.IsChecked = true;
@@ -190,10 +193,14 @@ namespace BedrockLauncher.Installer
             string path = InstallPathBox.Text?.Trim();
             long required = InstallerEngine.PayloadUncompressedSize();
             long free = string.IsNullOrEmpty(path) ? -1 : InstallerEngine.FreeSpaceBytes(path);
+            // Unknown sizes are shown as unknown, not as a negative or
+            // zero byte count.
             SpaceText.Text =
-                Strings.Format("RequiredSpace", InstallerEngine.FormatBytes(required)) +
+                Strings.Format("RequiredSpace",
+                    required < 0 ? "?" : InstallerEngine.FormatBytes(required)) +
                 "   /   " +
-                Strings.Format("FreeSpace", InstallerEngine.FormatBytes(free));
+                Strings.Format("FreeSpace",
+                    free < 0 ? "?" : InstallerEngine.FormatBytes(free));
             UpgradeText.Text = Strings.Get("UpgradeNote");
             UpgradeText.Visibility = InstallerEngine.IsUpgrade(path)
                 ? Visibility.Visible : Visibility.Collapsed;
@@ -366,13 +373,18 @@ namespace BedrockLauncher.Installer
                         if (ValidateLocation()) ShowPage(Page.Options);
                         break;
                     case Page.Options:
-                        await RunInstallAsync(InstallMode.Install);
+                        // Coming back from a failed attempt on the same
+                        // folder keeps its mode (repair stays repair).
+                        await RunInstallAsync(
+                            string.Equals(InstallPathBox.Text.Trim(), _retryDirectory,
+                                          StringComparison.OrdinalIgnoreCase)
+                                ? _retryMode : InstallMode.Install);
                         break;
                     case Page.Installing:
                         if (_failed && !_busy)
                         {
                             if (_uninstalling) await RunUninstallAsync();
-                            else await RunInstallAsync(InstallMode.Install);
+                            else await RunInstallAsync(_retryMode);
                         }
                         break;
                     case Page.Finish:
@@ -435,15 +447,25 @@ namespace BedrockLauncher.Installer
             {
                 ShowPage(Page.Options);
                 _pendingMode = InstallMode.Repair;
+                _pendingModeDirectory = dir;
             }
             else
             {
                 ShowPage(Page.Options);
                 _pendingMode = InstallMode.Upgrade;
+                _pendingModeDirectory = dir;
             }
         }
 
         private InstallMode _pendingMode = InstallMode.Install;
+        // The folder the maintenance choice was made for. If the user
+        // backs out and picks a different folder, the repair/upgrade
+        // choice must not silently apply to the new folder.
+        private string _pendingModeDirectory;
+        // Mode of the last install attempt, reused by Retry so a failed
+        // repair does not turn into an upgrade (or vice versa).
+        private InstallMode _retryMode = InstallMode.Install;
+        private string _retryDirectory;
 
         private bool ValidateLocation()
         {
@@ -570,8 +592,12 @@ namespace BedrockLauncher.Installer
                 InstallProgressBar.Value = 0;
                 ProgressPercentText.Text = string.Empty;
                 CurrentFileText.Text = Strings.Get("ClosingBody");
-                CancelButton.IsEnabled = false;
                 ShowPage(Page.Installing);
+                // After ShowPage, which recomputes button states: during
+                // the close wait Cancel cannot cancel anything (there is
+                // no install token yet), so it must not look clickable.
+                CancelButton.IsEnabled = false;
+                NextButton.IsEnabled = false;
                 try
                 {
                     await InstallerEngine.RequestCloseAndWaitAsync(
@@ -666,11 +692,20 @@ namespace BedrockLauncher.Installer
         {
             string installDir = InstallPathBox.Text.Trim();
             _uninstalling = false;
-            var mode = _pendingMode != InstallMode.Install
+            bool pendingApplies = _pendingMode != InstallMode.Install &&
+                _pendingModeDirectory != null &&
+                string.Equals(_pendingModeDirectory, installDir,
+                              StringComparison.OrdinalIgnoreCase);
+            var mode = pendingApplies
                 ? _pendingMode
-                : InstallerEngine.IsUpgrade(installDir)
-                    ? InstallMode.Upgrade : requestedMode;
+                : requestedMode == InstallMode.Repair
+                    ? InstallMode.Repair
+                    : InstallerEngine.IsUpgrade(installDir)
+                        ? InstallMode.Upgrade : requestedMode;
             _pendingMode = InstallMode.Install;
+            _pendingModeDirectory = null;
+            _retryMode = mode;
+            _retryDirectory = installDir;
 
             if (_payloadError != null)
             {
@@ -807,9 +842,14 @@ namespace BedrockLauncher.Installer
             if (_busy)
             {
                 // Closing mid-install = cancel + rollback, not a hard stop.
+                // Uninstall is not cancellable once started, so do not
+                // claim it is cancelling; just keep the window open.
                 e.Cancel = true;
-                CurrentFileText.Text = Strings.Get("Cancelling");
-                _cts?.Cancel();
+                if (!_uninstalling)
+                {
+                    CurrentFileText.Text = Strings.Get("Cancelling");
+                    _cts?.Cancel();
+                }
             }
             base.OnClosing(e);
         }

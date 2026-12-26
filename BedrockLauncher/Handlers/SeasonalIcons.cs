@@ -40,7 +40,7 @@ namespace BedrockLauncher.Handlers
         protected override void OnRender(DrawingContext dc)
         {
             base.OnRender(dc);
-            double cell = Width / 16.0;
+            double cell = System.Math.Min(Width, Height) / 16.0;
             for (int y = 0; y < _map.Length; y++)
             {
                 string row = _map[y];
@@ -103,7 +103,7 @@ namespace BedrockLauncher.Handlers
             "oooyyooooooyyooo",
             "ooyyyooooooyyyoo",
             "ooooooooooooooOo",
-            "oooyoooooooo yooo".Replace(" ", "o"),
+            "oooyooooooooyooo",
             "oooyyyoyyyoyyyoo",
             ".oooyyyyyyyyyoo.",
             ".oooooooooooooo.",

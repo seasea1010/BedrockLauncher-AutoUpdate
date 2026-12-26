@@ -96,9 +96,51 @@ namespace BedrockLauncher.Pages.Toolbox
     /// <summary>Japanese/English string picker for toolbox code (no language files).</summary>
     internal static class ToolboxText
     {
-        public static bool IsJapanese =>
-            CultureInfo.CurrentUICulture.TwoLetterISOLanguageName
-                .Equals("ja", StringComparison.OrdinalIgnoreCase);
+        private static bool? _cached;
+        private static DateTime _cachedAt = DateTime.MinValue;
+
+        /// <summary>
+        /// Follows the language chosen inside the launcher first (the OS
+        /// display language alone made the whole toolbox English even when
+        /// the user had picked Japanese in Settings), then the OS language
+        /// for the Auto choice. Cached briefly: SavedLanguage reads a file
+        /// and L() is called in tight row-building loops.
+        /// </summary>
+        public static bool IsJapanese
+        {
+            get
+            {
+                if (_cached.HasValue &&
+                    (DateTime.UtcNow - _cachedAt).TotalSeconds < 2)
+                    return _cached.Value;
+                bool ja;
+                try
+                {
+                    string saved = BedrockLauncher.Localization.Language
+                        .LanguageManager.SavedLanguage;
+                    if (!string.IsNullOrWhiteSpace(saved) &&
+                        saved != BedrockLauncher.Localization.Language
+                            .LanguageManager.AutoLocale &&
+                        !string.Equals(saved, "none", StringComparison.OrdinalIgnoreCase))
+                    {
+                        ja = saved.StartsWith("ja", StringComparison.OrdinalIgnoreCase);
+                    }
+                    else
+                    {
+                        ja = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName
+                            .Equals("ja", StringComparison.OrdinalIgnoreCase);
+                    }
+                }
+                catch
+                {
+                    ja = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName
+                        .Equals("ja", StringComparison.OrdinalIgnoreCase);
+                }
+                _cached = ja;
+                _cachedAt = DateTime.UtcNow;
+                return ja;
+            }
+        }
 
         public static string L(string ja, string en) => IsJapanese ? ja : en;
     }

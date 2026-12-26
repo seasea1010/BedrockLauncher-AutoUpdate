@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using BedrockLauncher.Pages;
 using Newtonsoft.Json.Linq;
 
@@ -29,8 +30,7 @@ namespace BedrockLauncher.Handlers
     /// </summary>
     internal static class WinterMode
     {
-        private static bool Ja =>
-            CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ja";
+        private static bool Ja => UiFeedback.IsJapanese;
         private static string T(string ja, string en) => Ja ? ja : en;
 
         private static string StatePath =>
@@ -38,6 +38,13 @@ namespace BedrockLauncher.Handlers
 
         private static WinterOverlay _overlay;
         private static TextBlock _toggleState;
+        private static Button _toggleButton;
+        private static Page _page;
+        private static Grid _rootGrid;
+        private static Border _toggleHost;
+        private static Window _hookedWindow;
+        private static DispatcherTimer _seasonTimer;
+        private static bool? _hostInSeason;
         private static bool _enabled;
         private static bool _attached;
 
@@ -60,9 +67,28 @@ namespace BedrockLauncher.Handlers
         /// </summary>
         public static void Attach(Page page, Grid rootGrid, Border toggleHost)
         {
-            if (_attached || page == null || rootGrid == null) return;
+            if (page == null || rootGrid == null) return;
+            if (_attached && ReferenceEquals(page, _page)) return;
             try
             {
+                if (_attached)
+                {
+                    // A recreated MainPage must not inherit a dead
+                    // overlay/toggle bound to the old page.
+                    if (_overlay?.Parent is Panel oldParent)
+                        oldParent.Children.Remove(_overlay);
+                    if (_toggleHost != null)
+                    {
+                        _toggleHost.Child = null;
+                        _toggleHost.Visibility = Visibility.Visible;
+                    }
+                    _seasonTimer?.Stop();
+                    _attached = false;
+                }
+                _page = page;
+                _rootGrid = rootGrid;
+                _toggleHost = toggleHost;
+                _hostInSeason = null;
                 _enabled = LoadEnabled();
 
                 _overlay = new WinterOverlay { IsHitTestVisible = false };
@@ -73,37 +99,96 @@ namespace BedrockLauncher.Handlers
                 Panel.SetZIndex(_overlay, 900);
                 rootGrid.Children.Add(_overlay);
 
-                if (toggleHost != null)
-                {
-                    if (InSeason)
-                    {
-                        toggleHost.Child = BuildToggleButton(page);
-                    }
-                    else
-                    {
-                        // Out of season the whole row disappears, like
-                        // the official launcher; the saved choice in
-                        // data/winter.json is left as-is for next year.
-                        toggleHost.Visibility = Visibility.Collapsed;
-                    }
-                }
-
                 page.PreviewMouseMove += (s, e) =>
                 {
-                    if (!Enabled) return;
-                    var pos = e.GetPosition(rootGrid); _overlay.SetCursor(new Point(pos.X - 180, pos.Y));
+                    if (!ReferenceEquals(page, _page) || !Enabled) return;
+                    _overlay.SetCursor(e.GetPosition(_overlay));
                 };
-                page.MouseLeave += (s, e) => _overlay.ClearCursor();
-                page.Unloaded += (s, e) => _overlay.Stop();
+                page.MouseLeave += (s, e) =>
+                {
+                    if (ReferenceEquals(page, _page)) _overlay.ClearCursor();
+                };
+                page.Loaded += (s, e) =>
+                {
+                    if (!ReferenceEquals(page, _page)) return;
+                    HookWindow(page);
+                    ApplySeasonState(forceOverlay: true);
+                    _seasonTimer?.Start();
+                };
+                page.Unloaded += (s, e) =>
+                {
+                    if (!ReferenceEquals(page, _page)) return;
+                    _overlay.Stop();
+                    _seasonTimer?.Stop();
+                };
 
-                _overlay.SetEnabled(Enabled, page);
-                RefreshToggleText();
+                // Season boundaries and language/animation changes can
+                // happen while the launcher stays open for days; without
+                // this the toggle stayed visible-but-dead after Feb, the
+                // effect kept running out of season, and entering the
+                // season never revived the row.
+                _seasonTimer = new DispatcherTimer
+                {
+                    Interval = TimeSpan.FromSeconds(5)
+                };
+                _seasonTimer.Tick += (s, e) =>
+                {
+                    if (!ReferenceEquals(page, _page)) return;
+                    ApplySeasonState();
+                    if (Enabled) _overlay.InvalidateVisual();
+                };
+                _seasonTimer.Start();
+
+                ApplySeasonState(forceOverlay: true);
                 _attached = true;
             }
             catch (Exception ex)
             {
                 Trace.WriteLine("WinterMode attach failed: " + ex);
             }
+        }
+
+        private static void HookWindow(Page page)
+        {
+            var window = Window.GetWindow(page);
+            if (window == null || ReferenceEquals(window, _hookedWindow))
+                return;
+            if (_hookedWindow != null)
+                _hookedWindow.Deactivated -= OnWindowDeactivated;
+            _hookedWindow = window;
+            // A modal dialog must not inherit the hidden torch cursor.
+            _hookedWindow.Deactivated += OnWindowDeactivated;
+        }
+
+        private static void OnWindowDeactivated(object sender, EventArgs e)
+        {
+            _overlay?.ClearCursor();
+        }
+
+        private static void ApplySeasonState(bool forceOverlay = false)
+        {
+            if (_toggleHost != null && _hostInSeason != InSeason)
+            {
+                _hostInSeason = InSeason;
+                if (InSeason)
+                {
+                    _toggleHost.Visibility = Visibility.Visible;
+                    _toggleHost.Child = BuildToggleButton(_page);
+                }
+                else
+                {
+                    // Out of season the whole row disappears, like the
+                    // official launcher; the saved choice is left as-is.
+                    _toggleHost.Child = null;
+                    _toggleButton = null;
+                    _toggleState = null;
+                    _toggleHost.Visibility = Visibility.Collapsed;
+                }
+            }
+            if (_overlay != null &&
+                (forceOverlay || _overlay.EnabledState != Enabled))
+                _overlay.SetEnabled(Enabled, _page);
+            RefreshToggleText();
         }
 
         private static Button BuildToggleButton(Page page)
@@ -160,12 +245,13 @@ namespace BedrockLauncher.Handlers
                 button.BorderBrush = border;
             button.Click += (s, e) =>
             {
-                if (!InSeason) return;
+                if (!InSeason) { ApplySeasonState(); return; }
                 _enabled = !_enabled;
-                SaveEnabled();
+                if (!SaveEnabled()) _enabled = !_enabled;
                 _overlay.SetEnabled(Enabled, page);
                 RefreshToggleText();
             };
+            _toggleButton = button;
             return button;
         }
 
@@ -173,6 +259,10 @@ namespace BedrockLauncher.Handlers
         {
             if (_toggleState != null)
                 _toggleState.Text = _enabled ? T("オン", "On") : T("オフ", "Off");
+            if (_toggleButton != null)
+                _toggleButton.ToolTip = T(
+                    "冬の装飾（つらら）。ホバーで折れて、カーソルを近づけると松明になって溶けるよ",
+                    "Winter icicles. Hover to break them; move close and the cursor becomes a torch that melts them");
         }
 
         private static bool LoadEnabled()
@@ -196,7 +286,7 @@ namespace BedrockLauncher.Handlers
             return true;
         }
 
-        private static void SaveEnabled()
+        private static bool SaveEnabled()
         {
             try
             {
@@ -206,6 +296,7 @@ namespace BedrockLauncher.Handlers
                     new JObject { ["enabled"] = _enabled }.ToString());
                 if (File.Exists(StatePath)) File.Replace(tmp, StatePath, null);
                 else File.Move(tmp, StatePath);
+                return true;
             }
             catch (Exception ex)
             {
@@ -213,6 +304,7 @@ namespace BedrockLauncher.Handlers
                 UiFeedback.Warn(
                     "Winterの設定を保存できなかったよ: " + ex.Message,
                     "Could not save the Winter setting: " + ex.Message);
+                return false;
             }
         }
     }
@@ -299,6 +391,8 @@ namespace BedrockLauncher.Handlers
             }
         }
 
+        public bool EnabledState => _enabled;
+
         public void SetEnabled(bool enabled, Page page)
         {
             _page = page;
@@ -317,7 +411,34 @@ namespace BedrockLauncher.Handlers
 
         public void SetCursor(Point point)
         {
+            // Pointer over the sidebar (negative overlay coords) must
+            // not hide the system cursor or draw a clipped torch/bucket.
+            if (point.X < 0 || point.Y < 0 ||
+                point.X > ActualWidth || point.Y > ActualHeight)
+            {
+                ClearCursor();
+                return;
+            }
             _cursor = point;
+            if (AnimationsDisabled && _enabled && ActualWidth > 0)
+            {
+                // No animation loop, but hovering still breaks icicles
+                // as the tooltip promises (torch stays off).
+                EnsureLayout(ActualWidth, ActualHeight);
+                bool broke = false;
+                foreach (var icicle in _icicles)
+                {
+                    if (icicle.Melt < 0.55 &&
+                        Math.Abs(point.X - icicle.X) < icicle.Width / 2 + 3 &&
+                        point.Y > HeaderOffset &&
+                        point.Y < HeaderOffset + CurrentLength(icicle))
+                    {
+                        icicle.Melt = 0.92;
+                        broke = true;
+                    }
+                }
+                if (broke) InvalidateVisual();
+            }
             UpdateTorchState();
         }
 
@@ -340,7 +461,10 @@ namespace BedrockLauncher.Handlers
 
         private void Start()
         {
-            if (_rendering || AnimationsDisabled) return;
+            // Keep the loop alive while animations are disabled so
+            // re-enabling the setting revives the effect without a
+            // toggle/restart; OnRendering skips the actual stepping.
+            if (_rendering) return;
             _lastFrame = TimeSpan.Zero;
             CompositionTarget.Rendering += OnRendering;
             _rendering = true;
@@ -376,8 +500,14 @@ namespace BedrockLauncher.Handlers
             _torchActive = torch;
             try
             {
-                if (_page != null)
-                    _page.Cursor = torch ? Cursors.None : null;
+                // Page.Cursor alone loses to child controls that set
+                // their own cursor (buttons show Hand next to the
+                // torch); OverrideCursor hides it everywhere. The
+                // window Deactivated hook clears it for dialogs.
+                if (_page != null) _page.Cursor = null;
+                if (torch) Mouse.OverrideCursor = Cursors.None;
+                else if (Mouse.OverrideCursor == Cursors.None)
+                    Mouse.OverrideCursor = null;
             }
             catch (Exception ex)
             {
@@ -401,6 +531,7 @@ namespace BedrockLauncher.Handlers
             if (dt < 1.0 / 32) return;
             _lastFrame = args.RenderingTime;
             dt = Math.Min(dt, 0.1);
+            if (AnimationsDisabled) return;
             var window = _page != null ? Window.GetWindow(_page) : null;
             if (!IsVisible || (window != null &&
                 (window.WindowState == WindowState.Minimized || !window.IsVisible)))
@@ -466,6 +597,18 @@ namespace BedrockLauncher.Handlers
                 drip.Y += drip.Speed * dt;
                 if (drip.Y > height) _drips.RemoveAt(i);
             }
+            foreach (var flake in _flakes)
+            {
+                flake.Y += flake.Speed * dt;
+                flake.X += Math.Sin(time * 0.9 + flake.Phase) * 14 * dt;
+                if (flake.Y > height + 4)
+                {
+                    flake.Y = -4;
+                    flake.X = _random.NextDouble() * width;
+                }
+                if (flake.X < -4) flake.X = width + 4;
+                else if (flake.X > width + 4) flake.X = -4;
+            }
             UpdateTorchState();
         }
 
@@ -497,6 +640,18 @@ namespace BedrockLauncher.Handlers
                     x += w * (0.7 + _random.NextDouble() * 0.4);
                 }
             }
+            int flakeCount = (int)Math.Min(70, Math.Max(24, width / 18));
+            for (int i = 0; i < flakeCount; i++)
+            {
+                _flakes.Add(new Flake
+                {
+                    X = _random.NextDouble() * width,
+                    Y = _random.NextDouble() * Math.Max(height, 1),
+                    Radius = 1.2 + _random.NextDouble() * 2.2,
+                    Speed = 26 + _random.NextDouble() * 44,
+                    Phase = _random.NextDouble() * Math.PI * 2,
+                });
+            }
         }
 
         protected override void OnRender(DrawingContext dc)
@@ -508,6 +663,10 @@ namespace BedrockLauncher.Handlers
                 DrawIcicle(dc, icicle);
             if (!AnimationsDisabled)
             {
+                foreach (var flake in _flakes)
+                    dc.DrawEllipse(SnowBrush, null,
+                        new Point(flake.X, flake.Y),
+                        flake.Radius, flake.Radius);
                 foreach (var drip in _drips)
                     dc.DrawEllipse(DripBrush, null,
                         new Point(drip.X, drip.Y), 1.8, 2.8);
@@ -566,6 +725,8 @@ namespace BedrockLauncher.Handlers
         }
 
         private DateTime _lastCrack = DateTime.MinValue;
+        private System.Media.SoundPlayer _crackPlayer;
+        private System.IO.MemoryStream _crackStream;
         private void PlayCrackSound()
         {
             if ((DateTime.Now - _lastCrack).TotalMilliseconds < 250) return;
@@ -575,8 +736,9 @@ namespace BedrockLauncher.Handlers
                 const int sampleRate = 44100;
                 const double seconds = 0.16;
                 int samples = (int)(sampleRate * seconds);
-                using (var stream = new System.IO.MemoryStream())
-                using (var writer = new System.IO.BinaryWriter(stream))
+                var stream = new System.IO.MemoryStream();
+                using (var writer = new System.IO.BinaryWriter(
+                    stream, System.Text.Encoding.UTF8, leaveOpen: true))
                 {
                     int dataBytes = samples * 2;
                     writer.Write(new[] { 'R', 'I', 'F', 'F' });
@@ -598,8 +760,16 @@ namespace BedrockLauncher.Handlers
                         writer.Write((short)(Math.Max(-1, Math.Min(1, v)) * short.MaxValue));
                     }
                     stream.Position = 0;
-                    new System.Media.SoundPlayer(stream).Play();
                 }
+                // SoundPlayer plays asynchronously from the stream;
+                // disposing it immediately (the old using block) could
+                // cut the crack off before it sounded. Keep the latest
+                // player/stream alive until the next crack replaces it.
+                _crackPlayer?.Dispose();
+                _crackStream?.Dispose();
+                _crackStream = stream;
+                _crackPlayer = new System.Media.SoundPlayer(stream);
+                _crackPlayer.Play();
             }
             catch (Exception ex) { Trace.WriteLine("Winter crack sound failed: " + ex.Message); }
         }

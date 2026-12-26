@@ -26,8 +26,7 @@ namespace BedrockLauncher.Pages.Settings
         private Filter _filter = Filter.All;
         private bool _listening;
 
-        private static bool IsJapanese =>
-            CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ja";
+        private static bool IsJapanese => UiFeedback.IsJapanese;
 
         private static string L(string ja, string en) => IsJapanese ? ja : en;
 
@@ -57,12 +56,20 @@ namespace BedrockLauncher.Pages.Settings
 
         private void OnAchievementDiscovered()
         {
-            // Discovery can happen from timers; always hop to the UI thread.
-            Dispatcher.BeginInvoke(new Action(Refresh));
+            // Discovery can happen from timers; always hop to the UI
+            // thread, and keep the reader's scroll position instead of
+            // bouncing back to the top on every new egg.
+            Dispatcher.BeginInvoke(new Action(() => Refresh(preserveScroll: true)));
         }
 
         private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
             => RefreshList();
+
+        private void ClearSearch_Click(object sender, RoutedEventArgs e)
+        {
+            SearchBox.Text = string.Empty;
+            SearchBox.Focus();
+        }
 
         private void FilterAll_Click(object sender, RoutedEventArgs e)
             => SetFilter(Filter.All);
@@ -155,8 +162,10 @@ namespace BedrockLauncher.Pages.Settings
             }
         }
 
-        private void Refresh()
+        private void Refresh(bool preserveScroll = false)
         {
+            double scrollOffset = preserveScroll && ListScroll != null
+                ? ListScroll.VerticalOffset : 0;
             bool ja = IsJapanese;
             int total = EasterEggs.TotalCount;
             int found = EasterEggs.DiscoveredCount;
@@ -183,26 +192,59 @@ namespace BedrockLauncher.Pages.Settings
                 L("未解除", "Locked") + " (" + (total - found) + ")",
                 _filter == Filter.Locked);
             ExportJsonButton.Content = L("JSONで書き出す", "Export JSON");
+            ClearSearchButton.ToolTip = L("検索をクリア", "Clear search");
+            ClearSearchButton.Visibility =
+                string.IsNullOrEmpty(SearchBox.Text)
+                    ? Visibility.Collapsed : Visibility.Visible;
 
             RefreshList();
+            if (preserveScroll && scrollOffset > 0)
+            {
+                // Restore after layout so the offset is not clamped
+                // against the just-rebuilt (not yet measured) list.
+                Dispatcher.BeginInvoke(new Action(() =>
+                    ListScroll.ScrollToVerticalOffset(scrollOffset)),
+                    System.Windows.Threading.DispatcherPriority.Loaded);
+            }
         }
 
         private void SetFilterButton(Button button, string text, bool active)
         {
             button.Content = text;
             // Active filter gets the green dialog button, the rest plain.
-            button.Style = (Style)FindResource(
-                active ? "DialogButton_Green" : "DialogButton");
+            if (TryFindResource(active
+                    ? "DialogButton_Green" : "DialogButton") is Style style)
+                button.Style = style;
         }
 
         private void RefreshList()
         {
             bool ja = IsJapanese;
             string query = (SearchBox.Text ?? string.Empty).Trim();
+            if (ClearSearchButton != null)
+                ClearSearchButton.Visibility = query.Length == 0
+                    ? Visibility.Collapsed : Visibility.Visible;
+            // Definition order interleaves categories (a second batch
+            // was appended later), which repeated every category
+            // header; group by category, keeping definition order
+            // inside each group.
+            string[] categoryOrderJa =
+            {
+                "キーワード", "キー操作", "日付", "時刻", "曜日",
+                "起動回数", "ウィンドウ", "マイルストーン"
+            };
             var items = EasterEggs.GetAchievements()
-                .Where(a => _filter == Filter.All ||
-                            (_filter == Filter.Unlocked) == a.IsDiscovered)
-                .Where(a => query.Length == 0 || Matches(a, query))
+                .Select((a, index) => new { a, index })
+                .Where(x => _filter == Filter.All ||
+                            (_filter == Filter.Unlocked) == x.a.IsDiscovered)
+                .Where(x => query.Length == 0 || Matches(x.a, query))
+                .OrderBy(x =>
+                {
+                    int c = Array.IndexOf(categoryOrderJa, x.a.CategoryJa);
+                    return c < 0 ? categoryOrderJa.Length : c;
+                })
+                .ThenBy(x => x.index)
+                .Select(x => x.a)
                 .ToList();
 
             ListRoot.Children.Clear();
@@ -228,12 +270,18 @@ namespace BedrockLauncher.Pages.Settings
                 if (category != currentCategory)
                 {
                     currentCategory = category;
-                    ListRoot.Children.Add(new TextBlock
+                    var header = new TextBlock
                     {
                         Text = category,
-                        Style = (Style)FindResource("SettingsSectionHeader"),
-                        Margin = new Thickness(0, 22, 0, 4)
-                    });
+                        Margin = new Thickness(0, 22, 0, 4),
+                        FontWeight = FontWeights.Bold,
+                        FontSize = 15,
+                        Foreground = Brush("PrimaryText.Foreground"),
+                        FontFamily = NotoSans
+                    };
+                    if (TryFindResource("SettingsSectionHeader") is Style hs)
+                        header.Style = hs;
+                    ListRoot.Children.Add(header);
                 }
                 ListRoot.Children.Add(BuildRow(item, ja));
             }
@@ -348,6 +396,7 @@ namespace BedrockLauncher.Pages.Settings
         private static readonly FontFamily NotoSans = new FontFamily(
             "/BedrockLauncher;component/Resources/fonts/#Noto Sans");
 
-        private Brush Brush(string key) => (Brush)FindResource(key);
+        private Brush Brush(string key) =>
+            TryFindResource(key) as Brush ?? Brushes.Gray;
     }
 }

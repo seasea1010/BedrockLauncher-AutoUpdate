@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Globalization;
 using System.Threading.Tasks;
 using System.Windows;
@@ -12,8 +12,48 @@ namespace BedrockLauncher.Pages
     /// </summary>
     internal static class UiFeedback
     {
-        public static bool IsJapanese =>
-            CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ja";
+        private static bool _isJapaneseCache;
+        private static DateTime _isJapaneseCacheAt = DateTime.MinValue;
+
+        /// <summary>
+        /// Japanese when the launcher's own language choice is Japanese
+        /// (or Auto on a Japanese OS), English otherwise. Basing this on
+        /// the OS culture alone left every code-built JA/EN string in
+        /// Japanese after the user switched the launcher to English.
+        /// Cached briefly because SavedLanguage reads a file.
+        /// </summary>
+        public static bool IsJapanese
+        {
+            get
+            {
+                if (DateTime.UtcNow - _isJapaneseCacheAt <
+                    TimeSpan.FromSeconds(2))
+                    return _isJapaneseCache;
+                bool ja;
+                try
+                {
+                    string saved = BedrockLauncher.Localization.Language
+                        .LanguageManager.SavedLanguage;
+                    if (string.IsNullOrWhiteSpace(saved) ||
+                        saved == "none" ||
+                        saved == BedrockLauncher.Localization.Language
+                            .LanguageManager.AutoLocale)
+                        ja = CultureInfo.CurrentUICulture
+                            .TwoLetterISOLanguageName == "ja";
+                    else
+                        ja = saved.StartsWith("ja",
+                            StringComparison.OrdinalIgnoreCase);
+                }
+                catch
+                {
+                    ja = CultureInfo.CurrentUICulture
+                        .TwoLetterISOLanguageName == "ja";
+                }
+                _isJapaneseCache = ja;
+                _isJapaneseCacheAt = DateTime.UtcNow;
+                return ja;
+            }
+        }
 
         public static string T(string ja, string en) => IsJapanese ? ja : en;
 

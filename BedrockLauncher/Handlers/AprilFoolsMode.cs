@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using BedrockLauncher.Pages;
 using Newtonsoft.Json.Linq;
 
@@ -27,8 +28,7 @@ namespace BedrockLauncher.Handlers
     /// </summary>
     internal static class AprilFoolsMode
     {
-        private static bool Ja =>
-            CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ja";
+        private static bool Ja => UiFeedback.IsJapanese;
         private static string T(string ja, string en) => Ja ? ja : en;
 
         private static string StatePath =>
@@ -64,8 +64,13 @@ namespace BedrockLauncher.Handlers
 
         private static AprilFoolsOverlay _overlay;
         private static TextBlock _toggleState;
+        private static Button _toggleButton;
         private static StackPanel _skillPanel;
         private static Page _page;
+        private static Border _toggleHost;
+        private static Window _hookedWindow;
+        private static DispatcherTimer _seasonTimer;
+        private static bool? _hostInSeason;
         private static bool _attached;
         private static FontFamily _originalFont;
         private static bool _fontApplied;
@@ -126,15 +131,33 @@ namespace BedrockLauncher.Handlers
 
         public static void Attach(Page page, Grid rootGrid, Border toggleHost)
         {
-            if (_attached || page == null || rootGrid == null) return;
+            if (page == null || rootGrid == null) return;
+            if (_attached && ReferenceEquals(page, _page)) return;
             try
             {
+                if (_attached)
+                {
+                    if (_overlay?.Parent is Panel oldParent)
+                        oldParent.Children.Remove(_overlay);
+                    if (_toggleHost != null)
+                    {
+                        _toggleHost.Child = null;
+                        _toggleHost.Visibility = Visibility.Visible;
+                    }
+                    _seasonTimer?.Stop();
+                    _attached = false;
+                }
                 _page = page;
+                _toggleHost = toggleHost;
+                _hostInSeason = null;
                 LoadState();
 
                 _overlay = new AprilFoolsOverlay { IsHitTestVisible = false };
-                Grid.SetColumn(_overlay, 0);
-                Grid.SetColumnSpan(_overlay, Math.Max(1, rootGrid.ColumnDefinitions.Count));
+                // Content column only: the level bar, flames and
+                // walkers must not cover the sidebar, and clicks on
+                // sidebar buttons must not fling potatoes.
+                Grid.SetColumn(_overlay,
+                    Math.Max(0, rootGrid.ColumnDefinitions.Count - 1));
                 Panel.SetZIndex(_overlay, 898);
                 rootGrid.Children.Add(_overlay);
                 _overlay.ProgressGained = amount =>
@@ -143,54 +166,130 @@ namespace BedrockLauncher.Handlers
                     Xp += amount;
                     if (Level != before)
                     {
-                        SaveState();
+                        // No warning dialog from inside the render
+                        // loop; a failed XP save retries on the next
+                        // level/toggle/unload save.
+                        SaveState(warn: false);
                         RefreshSkillPanel();
                         RefreshToggleText();
                         ApplyFontSkill();
                     }
                 };
 
-                if (toggleHost != null)
-                {
-                    if (InSeason)
-                    {
-                        var stack = new StackPanel();
-                        stack.Children.Add(BuildToggleButton(page));
-                        _skillPanel = new StackPanel();
-                        stack.Children.Add(_skillPanel);
-                        toggleHost.Child = stack;
-                        RefreshSkillPanel();
-                    }
-                    else
-                    {
-                        toggleHost.Visibility = Visibility.Collapsed;
-                    }
-                }
-
                 page.PreviewMouseMove += (s, e) =>
                 {
-                    if (Enabled) _overlay.SetCursor(e.GetPosition(rootGrid));
+                    if (ReferenceEquals(page, _page) && Enabled)
+                        _overlay.SetCursor(e.GetPosition(_overlay));
                 };
                 page.PreviewMouseDown += (s, e) =>
                 {
-                    if (Enabled) _overlay.OnClick(e.GetPosition(rootGrid));
+                    if (!ReferenceEquals(page, _page) || !Enabled) return;
+                    if (e.ChangedButton != MouseButton.Left) return;
+                    var pos = e.GetPosition(_overlay);
+                    if (pos.X < 0 || pos.Y < 0 ||
+                        pos.X > _overlay.ActualWidth ||
+                        pos.Y > _overlay.ActualHeight) return;
+                    _overlay.OnClick(pos);
                 };
-                page.MouseLeave += (s, e) => _overlay.ClearCursor();
+                page.MouseLeave += (s, e) =>
+                {
+                    if (ReferenceEquals(page, _page))
+                        _overlay.ClearCursor();
+                };
+                page.Loaded += (s, e) =>
+                {
+                    if (!ReferenceEquals(page, _page)) return;
+                    HookWindow(page);
+                    ApplySeasonState(forceOverlay: true);
+                    _seasonTimer?.Start();
+                };
                 page.Unloaded += (s, e) =>
                 {
+                    if (!ReferenceEquals(page, _page)) return;
                     _overlay.Stop();
-                    SaveState();
+                    _seasonTimer?.Stop();
+                    // Never pop a modal warning while the window is
+                    // closing/unloading.
+                    SaveState(warn: false);
                 };
+                _seasonTimer = new DispatcherTimer
+                {
+                    Interval = TimeSpan.FromSeconds(5)
+                };
+                _seasonTimer.Tick += (s, e) =>
+                {
+                    if (!ReferenceEquals(page, _page)) return;
+                    ApplySeasonState();
+                    if (Enabled) _overlay.InvalidateVisual();
+                };
+                _seasonTimer.Start();
 
-                _overlay.SetEnabled(Enabled, page);
-                RefreshToggleText();
-                ApplyFontSkill();
+                ApplySeasonState(forceOverlay: true);
                 _attached = true;
             }
             catch (Exception ex)
             {
                 Trace.WriteLine("AprilFoolsMode attach failed: " + ex);
             }
+        }
+
+        private static void HookWindow(Page page)
+        {
+            var window = Window.GetWindow(page);
+            if (window == null || ReferenceEquals(window, _hookedWindow))
+                return;
+            if (_hookedWindow != null)
+                _hookedWindow.Deactivated -= OnWindowDeactivated;
+            _hookedWindow = window;
+            _hookedWindow.Deactivated += OnWindowDeactivated;
+        }
+
+        private static void OnWindowDeactivated(object sender, EventArgs e)
+        {
+            _overlay?.ClearCursor();
+        }
+
+        private static void ApplySeasonState(bool forceOverlay = false)
+        {
+            if (_toggleHost != null && _hostInSeason != InSeason)
+            {
+                _hostInSeason = InSeason;
+                if (InSeason)
+                {
+                    _toggleHost.Visibility = Visibility.Visible;
+                    var stack = new StackPanel();
+                    stack.Children.Add(BuildToggleButton(_page));
+                    _skillPanel = new StackPanel();
+                    // Cap the skill list: at high levels 14 rows plus
+                    // the toggle pushed Settings/version off the bottom
+                    // of a minimum-size window. Scroll instead.
+                    var skillScroll = new ScrollViewer
+                    {
+                        MaxHeight = 224,
+                        VerticalScrollBarVisibility =
+                            ScrollBarVisibility.Auto,
+                        HorizontalScrollBarVisibility =
+                            ScrollBarVisibility.Disabled,
+                        Content = _skillPanel,
+                    };
+                    stack.Children.Add(skillScroll);
+                    _toggleHost.Child = stack;
+                    RefreshSkillPanel();
+                }
+                else
+                {
+                    _toggleHost.Child = null;
+                    _toggleButton = null;
+                    _toggleState = null;
+                    _skillPanel = null;
+                    _toggleHost.Visibility = Visibility.Collapsed;
+                }
+            }
+            if (_overlay != null &&
+                (forceOverlay || _overlay.EnabledState != Enabled))
+                _overlay.SetEnabled(Enabled, _page);
+            RefreshToggleText();
+            ApplyFontSkill();
         }
 
         private static void ApplyFontSkill()
@@ -269,14 +368,15 @@ namespace BedrockLauncher.Handlers
                 button.BorderBrush = border;
             button.Click += (s, e) =>
             {
-                if (!InSeason) return;
+                if (!InSeason) { ApplySeasonState(); return; }
                 EnabledChoice = !EnabledChoice;
-                SaveState();
+                if (!SaveState()) EnabledChoice = !EnabledChoice;
                 _overlay.SetEnabled(Enabled, page);
                 RefreshToggleText();
                 RefreshSkillPanel();
                 ApplyFontSkill();
             };
+            _toggleButton = button;
             return button;
         }
 
@@ -304,7 +404,8 @@ namespace BedrockLauncher.Handlers
             {
                 Text = unlocked
                     ? $"Lv{skill.UnlockLevel} {skill.Name}: {(skill.On ? T("オン", "On") : T("オフ", "Off"))}"
-                    : $"🔒 Lv{skill.UnlockLevel} {skill.Name}",
+                    : $"Lv{skill.UnlockLevel} {skill.Name} ({T("未解放", "locked")})",
+                TextTrimming = TextTrimming.CharacterEllipsis,
                 FontSize = 12,
                 Margin = new Thickness(16, 0, 8, 0),
                 VerticalAlignment = VerticalAlignment.Center,
@@ -325,17 +426,20 @@ namespace BedrockLauncher.Handlers
                 Cursor = unlocked ? Cursors.Hand : Cursors.Arrow,
                 IsEnabled = unlocked,
                 ToolTip = unlocked
-                    ? T("クリックで切り替え", "Click to toggle")
-                    : T($"レベル{skill.UnlockLevel}で解放", $"Unlocks at level {skill.UnlockLevel}"),
+                    ? skill.Name + ": " + T("クリックで切り替え", "Click to toggle")
+                    : skill.Name + ": " + T($"レベル{skill.UnlockLevel}で解放", $"Unlocks at level {skill.UnlockLevel}"),
             };
             if (_page.TryFindResource("ButtonSide.Static.Background") is Brush bg)
                 button.Background = bg;
             if (_page.TryFindResource("ButtonSide.Static.Border") is Brush border)
                 button.BorderBrush = border;
+            // Disabled buttons do not show tooltips by default, which
+            // left locked skills with no explanation on hover.
+            ToolTipService.SetShowOnDisabled(button, true);
             button.Click += (s, e) =>
             {
                 skill.On = !skill.On;
-                SaveState();
+                if (!SaveState()) skill.On = !skill.On;
                 RefreshSkillPanel();
                 ApplyFontSkill();
             };
@@ -348,6 +452,10 @@ namespace BedrockLauncher.Handlers
                 _toggleState.Text = EnabledChoice
                     ? T($"オン ・ Lv{Level}", $"On - Lv{Level}")
                     : T("オフ", "Off");
+            if (_toggleButton != null)
+                _toggleButton.ToolTip = T(
+                    "Launchcraft: クリックでジャガイモ、炎はクリックで消火。経験値を溜めて31レベルまで上げてスキル解放",
+                    "Launchcraft: click to fling potatoes, click flames to douse them. Gain XP up to level 31 to unlock skills");
         }
 
         private static void LoadState()
@@ -358,8 +466,15 @@ namespace BedrockLauncher.Handlers
                 var json = JObject.Parse(File.ReadAllText(StatePath));
                 EnabledChoice = json.Value<bool?>("enabled") ?? true;
                 // "xp" is current; older saves used "progress" points.
-                Xp = Math.Max(0, json.Value<double?>("xp") ??
-                    json.Value<double?>("progress") ?? 0);
+                double loadedXp = json.Value<double?>("xp") ??
+                    json.Value<double?>("progress") ?? 0;
+                // NaN/Infinity from a hand-edited file would poison
+                // Level/LevelProgress (and the level bar) forever.
+                if (double.IsNaN(loadedXp) || double.IsInfinity(loadedXp))
+                    loadedXp = 0;
+                double maxXp = 0;
+                for (int l = 1; l < MaxLevel; l++) maxXp += XpForNext(l);
+                Xp = Math.Min(maxXp, Math.Max(0, loadedXp));
                 if (json["skills"] is JObject skills)
                 {
                     foreach (var skill in Skills)
@@ -384,7 +499,7 @@ namespace BedrockLauncher.Handlers
             }
         }
 
-        private static void SaveState()
+        private static bool SaveState(bool warn = true)
         {
             try
             {
@@ -400,13 +515,16 @@ namespace BedrockLauncher.Handlers
                 }.ToString());
                 if (File.Exists(StatePath)) File.Replace(tmp, StatePath, null);
                 else File.Move(tmp, StatePath);
+                return true;
             }
             catch (Exception ex)
             {
                 Trace.WriteLine("AprilFoolsMode state save failed: " + ex);
-                UiFeedback.Warn(
-                    "April Foolsの設定を保存できなかったよ: " + ex.Message,
-                    "Could not save the April Fools setting: " + ex.Message);
+                if (warn)
+                    UiFeedback.Warn(
+                        "April Foolsの設定を保存できなかったよ: " + ex.Message,
+                        "Could not save the April Fools setting: " + ex.Message);
+                return false;
             }
         }
     }
@@ -509,6 +627,8 @@ namespace BedrockLauncher.Handlers
             }
         }
 
+        public bool EnabledState => _enabled;
+
         public void SetEnabled(bool enabled, Page page)
         {
             _page = page;
@@ -526,6 +646,14 @@ namespace BedrockLauncher.Handlers
 
         public void SetCursor(Point point)
         {
+            // Pointer over the sidebar (negative overlay coords) must
+            // not hide the system cursor or draw a clipped torch/bucket.
+            if (point.X < 0 || point.Y < 0 ||
+                point.X > ActualWidth || point.Y > ActualHeight)
+            {
+                ClearCursor();
+                return;
+            }
             _cursor = point;
             UpdateBucketState();
         }
@@ -539,7 +667,16 @@ namespace BedrockLauncher.Handlers
 
         public void OnClick(Point point)
         {
-            if (!_enabled || AnimationsDisabled) return;
+            if (!_enabled) return;
+            if (AnimationsDisabled)
+            {
+                // No potatoes/flames to draw, but clicks still earn XP
+                // and the static level bar updates, so the mode is not
+                // silently dead with animations off.
+                ProgressGained?.Invoke(6);
+                InvalidateVisual();
+                return;
+            }
             for (int i = _flames.Count - 1; i >= 0; i--)
             {
                 var flame = _flames[i];
@@ -609,7 +746,7 @@ namespace BedrockLauncher.Handlers
 
         private void Start()
         {
-            if (_rendering || AnimationsDisabled) return;
+            if (_rendering) return; // loop stays alive; stepping is gated
             _lastFrame = TimeSpan.Zero;
             CompositionTarget.Rendering += OnRendering;
             _rendering = true;
@@ -639,8 +776,10 @@ namespace BedrockLauncher.Handlers
             _bucketActive = bucket;
             try
             {
-                if (_page != null)
-                    _page.Cursor = bucket ? Cursors.None : null;
+                if (_page != null) _page.Cursor = null;
+                if (bucket) Mouse.OverrideCursor = Cursors.None;
+                else if (Mouse.OverrideCursor == Cursors.None)
+                    Mouse.OverrideCursor = null;
             }
             catch (Exception ex)
             {
@@ -661,6 +800,7 @@ namespace BedrockLauncher.Handlers
             if (dt < 1.0 / 32) return;
             _lastFrame = args.RenderingTime;
             dt = Math.Min(dt, 0.1);
+            if (AnimationsDisabled) return;
 
             var window = _page != null ? Window.GetWindow(_page) : null;
             if (!IsVisible || (window != null &&
@@ -775,7 +915,10 @@ namespace BedrockLauncher.Handlers
                     {
                         Kind = kind,
                         X = _random.NextDouble() * width,
-                        Y = -14 - _random.NextDouble() * height,
+                        // Spawn spread over the visible area so a
+                        // freshly unlocked/toggled skill shows at once
+                        // instead of minutes later; respawns use the top.
+                        Y = _random.NextDouble() * height - 14,
                         Size = kind == 0 ? 7 + _random.NextDouble() * 8
                             : 9 + _random.NextDouble() * 8,
                         Speed = kind == 0 ? 30 + _random.NextDouble() * 45
@@ -890,9 +1033,16 @@ namespace BedrockLauncher.Handlers
         protected override void OnRender(DrawingContext dc)
         {
             base.OnRender(dc);
-            if (!_enabled || ActualWidth <= 0 || AnimationsDisabled) return;
+            if (!_enabled || ActualWidth <= 0) return;
             double time = DateTime.Now.TimeOfDay.TotalSeconds;
             double width = ActualWidth, height = ActualHeight;
+            if (AnimationsDisabled)
+            {
+                // Static level bar only, like the other seasonal modes'
+                // static fallback, so progress stays visible.
+                DrawLevelBar(dc, width, height, time);
+                return;
+            }
 
             if (AprilFoolsMode.SkillActive("weather"))
                 DrawWeather(dc, time);
@@ -965,7 +1115,7 @@ namespace BedrockLauncher.Handlers
                     "/BedrockLauncher;component/Resources/fonts/#Minecraft Ten"),
                     FontStyles.Normal, FontWeights.Bold, FontStretches.Normal),
                 30, GoldenBrush, 1.0);
-            dc.DrawText(text, new Point((width - text.Width) / 2, 54));
+            dc.DrawText(text, new Point((width - text.Width) / 2, 92));
         }
 
         private void DrawWeather(DrawingContext dc, double time)

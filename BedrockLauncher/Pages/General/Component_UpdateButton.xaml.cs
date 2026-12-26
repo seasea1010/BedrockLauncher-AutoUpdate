@@ -12,6 +12,11 @@ namespace BedrockLauncher.Pages.General
     /// </summary>
     public partial class Component_UpdateButton : Grid
     {
+        // Generation counter: a hide animation / timed hide started for
+        // an earlier showing must not collapse a later re-showing.
+        private int _generation;
+        private bool _shown;
+
         public Component_UpdateButton()
         {
             InitializeComponent();
@@ -24,11 +29,14 @@ namespace BedrockLauncher.Pages.General
         public async void ShowUpdateButton(int time = 5000)
         {
             ShowAdvancementButton();
+            int generation = _generation;
             await Task.Delay(time);
-            HideAdvancementButton();
+            if (generation == _generation) HideAdvancementButton();
         }
         private void HideAdvancementButton()
         {
+            _shown = false;
+            int generation = ++_generation;
             if (this.Visibility == Visibility.Visible)
             {
                 // hide update 'advancement'
@@ -49,15 +57,19 @@ namespace BedrockLauncher.Pages.General
 
             void Storyboard2_Completed(object sender, EventArgs e)
             {
-                this.Visibility = Visibility.Collapsed;
+                if (generation == _generation && !_shown)
+                    this.Visibility = Visibility.Collapsed;
             }
 
         }
 
         private void ShowAdvancementButton()
         {
-            if (this.Visibility == Visibility.Collapsed)
+            _shown = true;
+            _generation++;
             {
+                // Re-begin the show animation even when a hide animation
+                // is still running, so the button ends up on screen.
                 this.Visibility = Visibility.Visible;
                 // show update 'advancement'
                 Storyboard storyboard = new Storyboard();

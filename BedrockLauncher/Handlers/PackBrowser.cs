@@ -683,14 +683,18 @@ namespace BedrockLauncher.Handlers
         public static async Task<List<PackListing>> SearchAsync(string query, string kind,
             CancellationToken ct = default)
         {
-            var results = new List<PackListing>();
+            var perType = new List<List<PackListing>>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             // Packs only: add-ons and texture packs, not maps/skins/seeds.
-            int[] typeIds = string.IsNullOrWhiteSpace(query)
-                ? new[] { kind == "texture" ? 3 : 1 }
-                : new[] { 1, 3 };
+            // Both types are always queried (also for an empty browse
+            // query): the screen promises add-ons AND texture packs, so
+            // browsing must not silently show add-ons only. Results are
+            // interleaved below so one type cannot crowd out the other.
+            int[] typeIds = kind == "texture" ? new[] { 3, 1 } : new[] { 1, 3 };
             foreach (int typeId in typeIds)
             {
+                var results = new List<PackListing>();
+                perType.Add(results);
                 string url = ApiBase + "/search/advanced?page=1&type_id=" + typeId +
                     (string.IsNullOrWhiteSpace(query)
                         ? "" : "&q=" + Uri.EscapeDataString(query.Trim()));
@@ -730,7 +734,22 @@ namespace BedrockLauncher.Handlers
                     results.Add(listing);
                 }
             }
-            return results.Take(40).ToList();
+            // Round-robin between add-ons and texture packs.
+            var merged = new List<PackListing>();
+            for (int i = 0; merged.Count < 40; i++)
+            {
+                bool added = false;
+                foreach (var list in perType)
+                {
+                    if (i < list.Count && merged.Count < 40)
+                    {
+                        merged.Add(list[i]);
+                        added = true;
+                    }
+                }
+                if (!added) break;
+            }
+            return merged;
         }
 
         internal static List<PackListing> ParseListingPage(string html)

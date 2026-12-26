@@ -23,8 +23,9 @@ namespace BedrockLauncher.Handlers
     /// <summary>Code-side ja/en strings for the extra features (no lang files).</summary>
     public static class ExtraL10n
     {
-        public static bool Ja =>
-            CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ja";
+        // Follow the launcher's own language choice, not just the OS
+        // display language (see ToolboxText).
+        public static bool Ja => BedrockLauncher.Pages.Toolbox.ToolboxText.IsJapanese;
 
         public static string T(string ja, string en) => Ja ? ja : en;
     }
@@ -110,9 +111,23 @@ namespace BedrockLauncher.Handlers
         public string Name { get; set; } = "";
         public string Address { get; set; } = "";
         public int Port { get; set; } = 19132;
-        public string HostPort => Address.Contains(":")
-            ? "[" + Address + "]:" + Port
-            : Address + ":" + Port;
+        public string HostPort
+        {
+            get
+            {
+                string address = (Address ?? string.Empty).Trim();
+                // Already bracketed IPv6, or host:port pasted whole:
+                // appending another :port produced "[host:19132]:19132".
+                if (address.StartsWith("[") && address.Contains("]"))
+                    return address.Contains("]:") ? address
+                        : address + ":" + Port;
+                int colons = address.Count(c => c == ':');
+                if (colons == 1) return address; // host:port already
+                return colons > 1
+                    ? "[" + address + "]:" + Port   // bare IPv6
+                    : address + ":" + Port;
+            }
+        }
     }
 
     public static class ServerListStore
@@ -128,14 +143,22 @@ namespace BedrockLauncher.Handlers
                 var root = ExtraJsonStore.Load(FileName);
                 if (root["servers"] is JArray arr)
                 {
+                    var seenIds = new HashSet<string>();
                     foreach (var item in arr.OfType<JObject>())
                     {
+                        string id = (string)item["id"];
+                        // Missing/duplicate ids make pins, watch state and
+                        // editing hit the wrong server; regenerate them.
+                        if (string.IsNullOrWhiteSpace(id) || !seenIds.Add(id))
+                            id = Guid.NewGuid().ToString("N");
+                        int port = (int?)item["port"] ?? 19132;
+                        if (port < 1 || port > 65535) port = 19132;
                         list.Add(new ServerEntry
                         {
-                            Id = (string)item["id"] ?? Guid.NewGuid().ToString("N"),
-                            Name = (string)item["name"] ?? "",
-                            Address = (string)item["address"] ?? "",
-                            Port = (int?)item["port"] ?? 19132
+                            Id = id,
+                            Name = ((string)item["name"] ?? "").Trim(),
+                            Address = ((string)item["address"] ?? "").Trim(),
+                            Port = port
                         });
                     }
                 }
@@ -188,13 +211,26 @@ namespace BedrockLauncher.Handlers
             var sw = Stopwatch.StartNew();
             try
             {
-                var addresses = await System.Net.Dns.GetHostAddressesAsync(address);
+                // DNS without a timeout could leave the UI on "checking…"
+                // for a minute on a dead resolver.
+                var dnsTask = System.Net.Dns.GetHostAddressesAsync(address);
+                _ = dnsTask.ContinueWith(t => { _ = t.Exception; },
+                    TaskContinuationOptions.OnlyOnFaulted);
+                if (await Task.WhenAny(dnsTask, Task.Delay(3000)) != dnsTask)
+                    return new PingResult { Ok = false, Error =
+                        ExtraL10n.T("名前解決がタイムアウトした", "DNS lookup timed out") };
+                var addresses = await dnsTask;
                 if (addresses.Length == 0)
                     return new PingResult { Ok = false, Error =
                         ExtraL10n.T("名前解決できなかった", "DNS lookup failed") };
-                var endpoint = new System.Net.IPEndPoint(addresses[0], port);
-
-                using (var udp = new UdpClient())
+                // Try a few resolved addresses: addresses[0] is often IPv6
+                // while the server only answers on IPv4 (or vice versa).
+                foreach (var addr in addresses.Take(4))
+                {
+                try
+                {
+                var endpoint = new System.Net.IPEndPoint(addr, port);
+                using (var udp = new UdpClient(addr.AddressFamily))
                 {
                     udp.Connect(endpoint);
                     var packet = new List<byte> { 0x01 };
@@ -213,7 +249,7 @@ namespace BedrockLauncher.Handlers
                     // on timeout) so they do not surface as unobserved.
                     _ = receive.ContinueWith(t => { _ = t.Exception; },
                         TaskContinuationOptions.OnlyOnFaulted);
-                    var done = await Task.WhenAny(receive, Task.Delay(3000));
+                    var done = await Task.WhenAny(receive, Task.Delay(1500));
                     if (done == receive)
                     {
                         var data = (await receive).Buffer;
@@ -225,6 +261,14 @@ namespace BedrockLauncher.Handlers
                             return parsed;
                         }
                     }
+                }
+                }
+                catch (Exception ex)
+                {
+                    // One bad address (e.g. ICMP unreachable on a
+                    // connected UDP socket) must not skip the rest.
+                    Trace.WriteLine("RakNet ping via " + addr + " failed: " + ex.Message);
+                }
                 }
             }
             catch (Exception ex)
@@ -251,12 +295,26 @@ namespace BedrockLauncher.Handlers
             string text = System.Text.Encoding.UTF8.GetString(data, 35, length);
             var parts = text.Split(';');
             if (parts.Length < 6 || parts[0] != "MCPE") return null;
+            // Format: MCPE;motd;protocol;version;players;max;...
+            // A MOTD containing ';' shifts every later field, so locate
+            // the numeric protocol field instead of trusting fixed
+            // indexes (which showed the wrong version/player count).
+            int proto = -1;
+            for (int i = 2; i + 3 < parts.Length; i++)
+            {
+                if (int.TryParse(parts[i], out _) &&
+                    int.TryParse(parts[i + 2], out _) &&
+                    int.TryParse(parts[i + 3], out _))
+                { proto = i; break; }
+            }
+            if (proto < 0) proto = 2;
             return new PingResult
             {
                 Ok = true,
-                Motd = StripFormatting(parts[1]),
-                Version = parts[3],
-                Players = parts[4] + "/" + parts[5]
+                Motd = StripFormatting(string.Join(";",
+                    parts.Skip(1).Take(proto - 1))),
+                Version = parts[proto + 1],
+                Players = parts[proto + 2] + "/" + parts[proto + 3]
             };
         }
 
@@ -328,6 +386,10 @@ namespace BedrockLauncher.Handlers
         private static string _activeName;
         private static DateTime _activeSinceUtc;
         private static Timer _flushTimer;
+        // Seconds whose save failed; kept in memory so the display does
+        // not lose them and the next successful flush persists them.
+        private static readonly Dictionary<string, long> _orphanedSeconds =
+            new Dictionary<string, long>();
 
         public static void NotePlayTarget(BLProfile profile, string dirPath)
         {
@@ -356,6 +418,11 @@ namespace BedrockLauncher.Handlers
                     _activeKey = _pendingKey ?? "unknown";
                     _activeName = _pendingName ??
                         ExtraL10n.T("不明な起動構成", "Unknown installation");
+                    // Consume the pending target: a later attach without
+                    // NotePlayTarget must not credit this installation
+                    // again.
+                    _pendingKey = null;
+                    _pendingName = null;
                     _activeSinceUtc = DateTime.UtcNow;
                     try
                     {
@@ -418,20 +485,38 @@ namespace BedrockLauncher.Handlers
             if (_activeKey == null) return;
             var now = DateTime.UtcNow;
             long seconds = (long)(now - _activeSinceUtc).TotalSeconds;
-            if (seconds > 0)
+            _orphanedSeconds.TryGetValue(_activeKey, out long orphaned);
+            if (seconds > 0 || orphaned > 0)
             {
-                var entries = LoadLocked();
-                var entry = entries.FirstOrDefault(e => e.Key == _activeKey);
-                if (entry == null)
+                try
                 {
-                    entry = new PlayTimeEntry { Key = _activeKey };
-                    entries.Add(entry);
+                    var entries = LoadLocked();
+                    var entry = entries.FirstOrDefault(e => e.Key == _activeKey);
+                    if (entry == null)
+                    {
+                        entry = new PlayTimeEntry
+                        {
+                            Key = _activeKey,
+                            Sessions = 1,
+                        };
+                        entries.Add(entry);
+                    }
+                    entry.DisplayName = _activeName;
+                    entry.TotalSeconds += seconds + orphaned;
+                    entry.LastPlayed = DateTime.Now;
+                    SaveLocked(entries);
+                    _orphanedSeconds.Remove(_activeKey);
+                    _activeSinceUtc = now;
                 }
-                entry.DisplayName = _activeName;
-                entry.TotalSeconds += seconds;
-                entry.LastPlayed = DateTime.Now;
-                SaveLocked(entries);
-                _activeSinceUtc = now;
+                catch (Exception ex)
+                {
+                    // Keep the elapsed time instead of dropping it (and
+                    // instead of leaving _activeKey set so the gap until
+                    // the next launch gets counted as play time).
+                    Trace.WriteLine("PlayTimeTracker flush save failed: " + ex.Message);
+                    if (final)
+                        _orphanedSeconds[_activeKey] = orphaned + Math.Max(0, seconds);
+                }
             }
             if (final)
             {
@@ -442,8 +527,46 @@ namespace BedrockLauncher.Handlers
 
         public static List<PlayTimeEntry> LoadAll()
         {
-            lock (Gate) return LoadLocked()
-                .OrderByDescending(e => e.TotalSeconds).ToList();
+            lock (Gate)
+            {
+                var entries = LoadLocked();
+                // Include the currently running session's unflushed time
+                // (flushed only once a minute) and any unsaved seconds,
+                // so the display is not up to a minute stale while
+                // playing.
+                if (_activeKey != null)
+                {
+                    long live = Math.Max(0,
+                        (long)(DateTime.UtcNow - _activeSinceUtc).TotalSeconds);
+                    var entry = entries.FirstOrDefault(e => e.Key == _activeKey);
+                    if (entry == null)
+                    {
+                        entry = new PlayTimeEntry
+                        {
+                            Key = _activeKey,
+                            DisplayName = _activeName,
+                            Sessions = 1,
+                            LastPlayed = DateTime.Now,
+                        };
+                        entries.Add(entry);
+                    }
+                    entry.TotalSeconds += live;
+                }
+                foreach (var pair in _orphanedSeconds)
+                {
+                    var entry = entries.FirstOrDefault(e => e.Key == pair.Key);
+                    if (entry != null) entry.TotalSeconds += pair.Value;
+                }
+                foreach (var entry in entries)
+                {
+                    if (string.IsNullOrWhiteSpace(entry.DisplayName))
+                        entry.DisplayName = ExtraL10n.T(
+                            "不明な起動構成", "Unknown installation");
+                    if (entry.TotalSeconds < 0) entry.TotalSeconds = 0;
+                    if (entry.Sessions < 0) entry.Sessions = 0;
+                }
+                return entries.OrderByDescending(e => e.TotalSeconds).ToList();
+            }
         }
 
         private static List<PlayTimeEntry> LoadLocked()
@@ -496,7 +619,11 @@ namespace BedrockLauncher.Handlers
                         string candidate = MainDataModel.Default.FilePaths
                             .GetInstallationPackageDataPath(p.UUID, inst.DirectoryName_Full);
                         if (NormalizePath(candidate) == wanted)
-                            return (inst.InstallationUUID, inst.DisplayName_Full);
+                            return (string.IsNullOrWhiteSpace(inst.InstallationUUID)
+                                        ? "path:" + (dirPath ?? "")
+                                        : inst.InstallationUUID,
+                                    string.IsNullOrWhiteSpace(inst.DisplayName_Full)
+                                        ? inst.DisplayName : inst.DisplayName_Full);
                     }
                 }
             }
@@ -679,11 +806,14 @@ namespace BedrockLauncher.Handlers
         internal static Version ParseVersion(string name)
         {
             if (string.IsNullOrWhiteSpace(name)) return null;
-            // Take the leading dotted-number part ("1.21.130.3" etc.).
-            int end = 0;
+            // Take the first dotted-number part ("1.21.130.3" etc.), even
+            // when the name has a prefix like "Release 1.21.130".
+            int start = 0;
+            while (start < name.Length && !char.IsDigit(name[start])) start++;
+            int end = start;
             while (end < name.Length &&
                    (char.IsDigit(name[end]) || name[end] == '.')) end++;
-            string core = name.Substring(0, end).Trim('.');
+            string core = name.Substring(start, end - start).Trim('.');
             if (core.Length == 0 || !core.Contains(".")) return null;
             var parts = core.Split('.')
                 .Select(p => int.TryParse(p, out int n) ? n : -1).ToArray();

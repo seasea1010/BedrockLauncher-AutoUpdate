@@ -9,6 +9,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using BedrockLauncher.Classes;
+using BedrockLauncher.Handlers;
 using BedrockLauncher.ViewModels;
 
 namespace BedrockLauncher.Pages.Toolbox
@@ -71,7 +72,24 @@ namespace BedrockLauncher.Pages.Toolbox
                 Owner = OwnerWindow,
             };
             if (OwnerWindow != null) window.Icon = OwnerWindow.Icon;
+            // Esc closes toolbox windows (the main window handler only
+            // covers overlays). Progress windows opt out via
+            // SuppressEscClose so Esc cannot hide running work.
+            window.PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key == System.Windows.Input.Key.Escape &&
+                    !Equals(window.Tag, "no-esc-close"))
+                {
+                    e.Handled = true;
+                    window.Close();
+                }
+            };
             return window;
+        }
+
+        public static void SuppressEscClose(Window window)
+        {
+            if (window != null) window.Tag = "no-esc-close";
         }
 
         public static TextBlock Label(string text, double size = 14, bool bold = false, Brush brush = null) =>
@@ -123,6 +141,14 @@ namespace BedrockLauncher.Pages.Toolbox
             public string Subtitle;
             public string ButtonText;
             public Action OnButton;
+            /// <summary>Close the list window before running OnButton
+            /// (pickers: leaving the picker open behind the next window
+            /// let the same choice be fired repeatedly).</summary>
+            public bool CloseOnButton;
+            /// <summary>Do not rebuild the list after OnButton (rows whose
+            /// factory is expensive and whose content cannot have changed,
+            /// e.g. opening a details window).</summary>
+            public bool NoRefresh;
         }
 
         /// <summary>Shows a scrollable dark list window. Returns the window so callers can refresh it.</summary>
@@ -165,7 +191,7 @@ namespace BedrockLauncher.Pages.Toolbox
                     grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                     grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                     var texts = new StackPanel { Margin = new Thickness(10, 6, 10, 6) };
-                    texts.Children.Add(Label(row.Title, 14, bold: true));
+                    texts.Children.Add(Label(row.Title ?? string.Empty, 14, bold: true));
                     if (!string.IsNullOrEmpty(row.Subtitle))
                         texts.Children.Add(Label(row.Subtitle, 12, brush: MutedBrush));
                     var border = new Border
@@ -180,8 +206,15 @@ namespace BedrockLauncher.Pages.Toolbox
                         var captured = row;
                         var button = MakeButton(row.ButtonText ?? L("開く", "Open"), () =>
                         {
+                            if (captured.CloseOnButton)
+                            {
+                                window.Close();
+                                captured.OnButton();
+                                return;
+                            }
                             captured.OnButton();
-                            Refresh();
+                            if (!captured.NoRefresh && window.IsVisible)
+                                Refresh();
                         });
                         button.VerticalAlignment = VerticalAlignment.Center;
                         button.Margin = new Thickness(0, 6, 10, 6);
@@ -208,8 +241,12 @@ namespace BedrockLauncher.Pages.Toolbox
             root.Children.Add(box);
             string result = null;
             var buttons = new StackPanel { Orientation = Orientation.Horizontal };
-            buttons.Children.Add(MakeButton(L("OK", "OK"), () => { result = box.Text; window.Close(); }, accent: true));
-            buttons.Children.Add(MakeButton(L("キャンセル", "Cancel"), () => window.Close()));
+            var ok = MakeButton(L("OK", "OK"), () => { result = box.Text; window.Close(); }, accent: true);
+            ok.IsDefault = true; // Enter confirms
+            var cancel = MakeButton(L("キャンセル", "Cancel"), () => window.Close());
+            cancel.IsCancel = true; // Esc cancels
+            buttons.Children.Add(ok);
+            buttons.Children.Add(cancel);
             root.Children.Add(buttons);
             window.Content = root;
             box.Focus();
@@ -220,6 +257,12 @@ namespace BedrockLauncher.Pages.Toolbox
 
         public static void OpenFolder(string path)
         {
+            if (!string.IsNullOrEmpty(path) && File.Exists(path))
+            {
+                Process.Start(new ProcessStartInfo("explorer.exe",
+                    "/select,\"" + path + "\"") { UseShellExecute = true });
+                return;
+            }
             if (string.IsNullOrEmpty(path) || !Directory.Exists(path))
             {
                 Error(L("フォルダーが見つかりません: ", "Folder not found: ") + path);
@@ -230,9 +273,14 @@ namespace BedrockLauncher.Pages.Toolbox
 
         public static void CopyToClipboard(string text)
         {
+            if (string.IsNullOrEmpty(text))
+            {
+                Info(L("コピーする内容がありません。", "Nothing to copy."));
+                return;
+            }
             try
             {
-                Clipboard.SetText(text ?? string.Empty);
+                Clipboard.SetText(text);
                 Info(L("コピーしました:\n", "Copied:\n") + text);
             }
             catch (Exception ex) { Error(L("コピーに失敗しました。", "Copy failed."), ex); }
@@ -350,7 +398,8 @@ namespace BedrockLauncher.Pages.Toolbox
         }
 
         /// <summary>Extracts a zip with zip-slip protection. Returns extracted file count.</summary>
-        public static int ExtractZipSafely(string zipPath, string destination, Func<string, bool> skipEntry = null)
+        public static int ExtractZipSafely(string zipPath, string destination, Func<string, bool> skipEntry = null,
+                                           string stripPrefix = null)
         {
             string destFull = Path.GetFullPath(destination).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             Directory.CreateDirectory(destination);
@@ -389,7 +438,14 @@ namespace BedrockLauncher.Pages.Toolbox
                             throw new InvalidOperationException(
                                 L("zip内に安全でない名前の項目があります: ", "The zip contains an unsafe entry name: ") + entry.FullName);
                     }
-                    string target = Path.GetFullPath(Path.Combine(destination, entry.FullName));
+                    string entryName = entry.FullName;
+                    if (!string.IsNullOrEmpty(stripPrefix) &&
+                        entryName.Replace('\\', '/').StartsWith(
+                            stripPrefix.Replace('\\', '/'),
+                            StringComparison.OrdinalIgnoreCase))
+                        entryName = entryName.Substring(stripPrefix.Length);
+                    if (string.IsNullOrEmpty(entryName)) continue;
+                    string target = Path.GetFullPath(Path.Combine(destination, entryName));
                     if (!target.StartsWith(destFull, StringComparison.OrdinalIgnoreCase))
                         throw new InvalidOperationException(
                             L("zip内に展開先の外を指す項目があります: ", "The zip contains an entry outside the destination: ") + entry.FullName);
@@ -457,33 +513,14 @@ namespace BedrockLauncher.Pages.Toolbox
         }
 
         /// <summary>
-        /// Finds com.mojang folders inside an installation's packageData.
-        /// UWP layout: games/com.mojang. GDK layout: Users/Shared/games/com.mojang.
-        /// Bounded recursive search so a huge data folder stays fast.
+        /// Finds every com.mojang root inside an installation's packageData:
+        /// GDK account roots (Users\<id>\games\com.mojang, one per signed-in
+        /// account) and Users\Shared, the UWP layout (packageData itself),
+        /// and legacy nested layouts. See InstallationDataPaths; scanning
+        /// only one root misses worlds/screenshots of signed-in accounts.
         /// </summary>
-        public static List<string> FindComMojangFolders(string packageData)
-        {
-            var found = new List<string>();
-            if (string.IsNullOrEmpty(packageData) || !Directory.Exists(packageData)) return found;
-            void Walk(string dir, int depth)
-            {
-                if (depth > 5) return;
-                try
-                {
-                    foreach (string sub in Directory.EnumerateDirectories(dir))
-                    {
-                        if ((File.GetAttributes(sub) & FileAttributes.ReparsePoint) != 0) continue;
-                        if (Path.GetFileName(sub).Equals("com.mojang", StringComparison.OrdinalIgnoreCase))
-                            found.Add(sub);
-                        else
-                            Walk(sub, depth + 1);
-                    }
-                }
-                catch { /* unreadable subtree */ }
-            }
-            Walk(packageData, 0);
-            return found;
-        }
+        public static List<string> FindComMojangFolders(string packageData) =>
+            InstallationDataPaths.FindComMojangFolders(packageData);
 
         public sealed class WorldRef
         {
@@ -497,6 +534,7 @@ namespace BedrockLauncher.Pages.Toolbox
         public static List<WorldRef> AllWorlds(bool measureSize)
         {
             var worlds = new List<WorldRef>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var owner in AllInstallations())
             {
                 foreach (string comMojang in FindComMojangFolders(owner.PackageData))
@@ -508,13 +546,18 @@ namespace BedrockLauncher.Pages.Toolbox
                     catch { continue; }
                     foreach (string worldDir in worldDirs)
                     {
+                        if (!seen.Add(worldDir)) continue;
                         string name = Path.GetFileName(worldDir);
+                        // Restore/import staging folders live inside
+                        // minecraftWorlds briefly (or after a crash); they
+                        // are not worlds and must not be listed as such.
+                        if (name.StartsWith(".", StringComparison.Ordinal)) continue;
                         try
                         {
                             string levelName = Path.Combine(worldDir, "levelname.txt");
                             if (File.Exists(levelName))
                             {
-                                string text = File.ReadAllText(levelName).Trim();
+                                string text = File.ReadAllText(levelName).Trim().Trim('\uFEFF').Trim();
                                 if (!string.IsNullOrEmpty(text)) name = text;
                             }
                         }

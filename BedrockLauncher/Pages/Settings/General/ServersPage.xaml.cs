@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Net;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -30,6 +31,11 @@ namespace BedrockLauncher.Pages.Settings.General
         private TextBlock _status;
         private StackPanel _listPanel;
         private Button _saveButton;
+        private Button _cancelEditButton;
+        // Ping results survive list rebuilds (add/edit/delete used to
+        // wipe every row's result).
+        private readonly Dictionary<string, (string Text, bool Ok)> _pingCache =
+            new Dictionary<string, (string, bool)>();
 
         private static string T(string ja, string en) => ExtraL10n.T(ja, en);
 
@@ -44,6 +50,7 @@ namespace BedrockLauncher.Pages.Settings.General
         private void Page_Loaded(object sender, RoutedEventArgs e)
         {
             Header.Text = T("サーバー一覧", "Servers");
+            string loadError = null;
             try
             {
                 _servers = ServerListStore.Load();
@@ -51,10 +58,18 @@ namespace BedrockLauncher.Pages.Settings.General
             catch (Exception ex)
             {
                 _servers = new List<ServerEntry>();
-                ShowError(T("サーバー一覧を読み込めなかった: ", "Could not load servers: ") + ex.Message);
+                loadError = T("サーバー一覧を読み込めなかった: ",
+                              "Could not load servers: ") + ex.Message;
             }
-            BuildUi();
+            // Build once: rebuilding on every Loaded wiped the editor
+            // input while _editingId survived, so the next save edited
+            // a server the (reset) form no longer showed.
+            if (_listPanel == null) BuildUi();
             RefreshList();
+            // Show after building: before that _status did not exist and
+            // the error became a modal MessageBox, then RefreshList
+            // overwrote the status line anyway.
+            if (loadError != null) ShowError(loadError);
         }
 
         private void BuildUi()
@@ -95,11 +110,14 @@ namespace BedrockLauncher.Pages.Settings.General
             editor.Children.Add(_saveButton);
             Root.Children.Add(editor);
 
-            var cancelEdit = MakeButton(T("編集をやめる", "Cancel editing"), "DialogButton_Orange");
-            cancelEdit.HorizontalAlignment = HorizontalAlignment.Left;
-            cancelEdit.Margin = new Thickness(0, 8, 0, 0);
-            cancelEdit.Click += (s, e) => ClearEditor();
-            Root.Children.Add(cancelEdit);
+            _cancelEditButton = MakeButton(T("編集をやめる", "Cancel editing"), "DialogButton_Orange");
+            _cancelEditButton.HorizontalAlignment = HorizontalAlignment.Left;
+            _cancelEditButton.Margin = new Thickness(0, 8, 0, 0);
+            // Only meaningful while editing; shown otherwise it just
+            // silently wipes a half-typed new server.
+            _cancelEditButton.Visibility = Visibility.Collapsed;
+            _cancelEditButton.Click += (s, e) => ClearEditor();
+            Root.Children.Add(_cancelEditButton);
 
             _status = new TextBlock
             {
@@ -206,9 +224,10 @@ namespace BedrockLauncher.Pages.Settings.General
             {
                 Trace.WriteLine("ServersPage pin order failed: " + ex);
                 ordered = _servers;
-                ShowError(T("ピン留め順を読めなかったので登録順で表示してるよ: ",
-                            "Could not read the pin order, showing registration order: ")
-                          + ex.Message);
+                if (string.IsNullOrEmpty(_status?.Text))
+                    ShowError(T("ピン留め順を読めなかったので登録順で表示してるよ: ",
+                                "Could not read the pin order, showing registration order: ")
+                              + ex.Message);
             }
 
             foreach (var server in ordered)
@@ -228,7 +247,8 @@ namespace BedrockLauncher.Pages.Settings.General
                 var texts = new StackPanel();
                 texts.Children.Add(new TextBlock
                 {
-                    Text = server.Name,
+                    Text = string.IsNullOrWhiteSpace(server.Name)
+                        ? server.HostPort : server.Name,
                     Foreground = Brushes.White,
                     FontWeight = FontWeights.Bold,
                     FontSize = 15
@@ -247,6 +267,13 @@ namespace BedrockLauncher.Pages.Settings.General
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(0, 4, 0, 0)
                 };
+                if (server.Id != null &&
+                    _pingCache.TryGetValue(server.Id, out var cachedPing))
+                {
+                    pingResult.Text = cachedPing.Text;
+                    pingResult.Foreground = cachedPing.Ok
+                        ? Brushes.LightGreen : Brushes.OrangeRed;
+                }
                 texts.Children.Add(pingResult);
                 grid.Children.Add(texts);
 
@@ -293,6 +320,10 @@ namespace BedrockLauncher.Pages.Settings.General
                         pingResult.Foreground = Brushes.OrangeRed;
                         pingResult.Text = T("確認に失敗した: ", "Check failed: ") + ex.Message;
                     }
+                    if (server.Id != null && pingResult.Text.Length > 0 &&
+                        pingResult.Text != T("確認中…", "Checking..."))
+                        _pingCache[server.Id] = (pingResult.Text,
+                            pingResult.Foreground == Brushes.LightGreen);
                     ping.IsEnabled = true;
                 };
                 var addToGame = MakeButton(T("マイクラに追加", "Add to Minecraft"), "DialogButton_Green");
@@ -343,12 +374,13 @@ namespace BedrockLauncher.Pages.Settings.General
                 // pre-filled with "name|address:port".
                 // '|' is the field separator in this URI; a name containing
                 // it would corrupt the pre-filled address.
-                string safeName = server.Name.Replace("|", " ");
+                string safeName = (string.IsNullOrWhiteSpace(server.Name)
+                    ? server.HostPort : server.Name).Replace("|", " ");
                 string uri = "minecraft://?addExternalServer=" +
                     Uri.EscapeDataString(safeName + "|" + server.HostPort);
                 Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
-                ShowStatus(T($"マイクラを開いたよ。「{server.Name}」の追加画面が出るはず。",
-                             $"Opened Minecraft; the Add Server screen for \"{server.Name}\" should appear."));
+                ShowStatus(T($"マイクラを開いたよ。「{safeName}」の追加画面が出るはず。",
+                             $"Opened Minecraft; the Add Server screen for \"{safeName}\" should appear."));
             }
             catch (Exception ex)
             {
@@ -366,6 +398,8 @@ namespace BedrockLauncher.Pages.Settings.General
             _addressBox.Text = server.Address;
             _portBox.Text = server.Port.ToString();
             _saveButton.Content = T("保存", "Save");
+            if (_cancelEditButton != null)
+                _cancelEditButton.Visibility = Visibility.Visible;
             ShowStatus(T($"「{server.Name}」を編集中", $"Editing \"{server.Name}\""));
         }
 
@@ -377,6 +411,8 @@ namespace BedrockLauncher.Pages.Settings.General
             _addressBox.Text = "";
             _portBox.Text = "19132";
             _saveButton.Content = T("追加", "Add");
+            if (_cancelEditButton != null)
+                _cancelEditButton.Visibility = Visibility.Collapsed;
             ShowStatus("");
         }
 
@@ -405,7 +441,9 @@ namespace BedrockLauncher.Pages.Settings.General
                 ShowError(T("名前を入れてね", "Please enter a name"));
                 return;
             }
-            if (address.Length == 0 || address.Contains(" ") || address.Contains("/"))
+            if (address.Length == 0 || address.Contains(" ") || address.Contains("/") ||
+                address.Contains("\t") || address.Contains("%") ||
+                address.IndexOfAny(new[] { '\\', '?', '#', '@' }) >= 0)
             {
                 ShowError(T("アドレスが変みたい。ホスト名かIPアドレスだけ入れてね（ポートは右の欄）",
                             "That address looks wrong. Enter just a host name or IP (port goes in its own field)"));
@@ -428,18 +466,27 @@ namespace BedrockLauncher.Pages.Settings.General
             }
             else if (address.Contains(":"))
             {
-                // Accept "host:port" pasted into the address field.
-                var parts = address.Split(':');
-                if (parts.Length == 2 && int.TryParse(parts[1], out int pastedPort))
+                // Bare IPv6 literal: keep as-is, port from its field.
+                if (IPAddress.TryParse(address, out var ip) &&
+                    ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
                 {
-                    address = parts[0];
-                    portText = pastedPort.ToString();
+                    // address unchanged
                 }
                 else
                 {
-                    ShowError(T("アドレスに「:」が入ってるよ。ポートは右の欄に入れてね",
-                                "The address contains ':'. Put the port in its own field"));
-                    return;
+                    // Accept "host:port" pasted into the address field.
+                    var parts = address.Split(':');
+                    if (parts.Length == 2 && int.TryParse(parts[1], out int pastedPort))
+                    {
+                        address = parts[0];
+                        portText = pastedPort.ToString();
+                    }
+                    else
+                    {
+                        ShowError(T("アドレスに「:」が入ってるよ。ポートは右の欄に入れてね",
+                                    "The address contains ':'. Put the port in its own field"));
+                        return;
+                    }
                 }
             }
             if (!int.TryParse(portText, out int port) || port < 1 || port > 65535)
@@ -448,6 +495,17 @@ namespace BedrockLauncher.Pages.Settings.General
                             "Port must be a number from 1 to 65535 (Bedrock default is 19132)"));
                 return;
             }
+
+            bool duplicate = _servers.Exists(sv =>
+                !ReferenceEquals(sv, _editingServer) &&
+                string.Equals(sv.Address, address, StringComparison.OrdinalIgnoreCase) &&
+                sv.Port == port);
+            if (duplicate && MessageBox.Show(
+                    T($"同じアドレス・ポートのサーバーが既に登録されてるよ。それでも追加する？",
+                      "A server with the same address and port is already registered. Add anyway?"),
+                    T("サーバー一覧", "Servers"),
+                    MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                return;
 
             if (_editingId != null)
             {
@@ -467,14 +525,16 @@ namespace BedrockLauncher.Pages.Settings.General
                 target.Name = name;
                 target.Address = address;
                 target.Port = port;
-                Persist(T($"「{name}」を保存したよ", $"Saved \"{name}\""));
+                // Clear first: ClearEditor blanks the status line, so
+                // persisting first erased the success message instantly.
                 ClearEditor();
+                Persist(T($"「{name}」を保存したよ", $"Saved \"{name}\""));
             }
             else
             {
                 _servers.Add(new ServerEntry { Name = name, Address = address, Port = port });
-                Persist(T($"「{name}」を追加したよ", $"Added \"{name}\""));
                 ClearEditor();
+                Persist(T($"「{name}」を追加したよ", $"Added \"{name}\""));
             }
         }
 

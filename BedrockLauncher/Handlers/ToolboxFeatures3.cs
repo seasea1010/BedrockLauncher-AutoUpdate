@@ -13,6 +13,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
 using BedrockLauncher.Classes;
+using BedrockLauncher.Pages.Toolbox;
 using BedrockLauncher.Properties;
 using BedrockLauncher.ViewModels;
 using Newtonsoft.Json.Linq;
@@ -37,8 +38,11 @@ namespace BedrockLauncher.Handlers
         public sealed class Entry
         {
             public string Category;
+            public string CategoryEn;
             public string Name;
+            public string NameEn;
             public string Description;
+            public string DescriptionEn;
             public Action Action;
         }
 
@@ -49,9 +53,9 @@ namespace BedrockLauncher.Handlers
         private static DispatcherTimer _gameWatcher;
         private static bool _gameWasRunning;
         private static Window _hookedWindow;
+        private static bool _hiddenToTray;
 
-        private static bool Ja =>
-            CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ja";
+        private static bool Ja => ExtraL10n.Ja;
         private static string L(string ja, string en) => Ja ? ja : en;
         private static LauncherSettings S => LauncherSettings.Default;
 
@@ -87,105 +91,86 @@ namespace BedrockLauncher.Handlers
         {
             if (_registered) return;
             _registered = true;
-            string cat = L("起動・表示", "Startup & display");
-            string cat2 = L("バックアップ・監視", "Backup & monitor");
+            // Register bilingually: the old single-language registration
+            // froze these entries in whatever language the OS reported at
+            // module-init time, ignoring the in-app language choice.
+            var cat = ("起動・表示", "Startup & display");
+            var cat2 = ("バックアップ・監視", "Backup & monitor");
 
-            Add(cat, L("最後の起動構成を自動選択", "Auto-select last installation"),
-                L("起動時に最後に遊んだ起動構成を選ぶ", "Select the most recently played installation on startup"),
+            Add(cat, "最後の起動構成を自動選択", "Auto-select last installation", "起動時に最後に遊んだ起動構成を選ぶ", "Select the most recently played installation on startup",
                 () => ShowToggle(L("最後の起動構成を自動選択", "Auto-select last installation"),
                     () => S.RestoreLastInstallation,
                     v => { S.RestoreLastInstallation = v; S.Save(); if (v) ApplyRestoreLastInstallation(showResult: true); }));
-            Add(cat, L("起動時自動プレイ", "Auto-play on startup"),
-                L("起動後にカウントダウンして自動でプレイ（キャンセル可）", "Play automatically after a cancellable countdown"),
+            Add(cat, "起動時自動プレイ", "Auto-play on startup", "起動後にカウントダウンして自動でプレイ（キャンセル可）", "Play automatically after a cancellable countdown",
                 () => ShowToggle(L("起動時自動プレイ", "Auto-play on startup"),
                     () => S.AutoPlayOnStartup,
                     v => { S.AutoPlayOnStartup = v; S.Save(); }));
-            Add(cat, L("ゲーム起動時に最小化", "Minimize on game start"),
-                L("Minecraftが起動したらランチャーを最小化", "Minimize the launcher when Minecraft starts"),
+            Add(cat, "ゲーム起動時に最小化", "Minimize on game start", "Minecraftが起動したらランチャーを最小化", "Minimize the launcher when Minecraft starts",
                 () => ShowToggle(L("ゲーム起動時に最小化", "Minimize on game start"),
                     () => S.MinimizeOnGameStart, v => { S.MinimizeOnGameStart = v; S.Save(); }));
-            Add(cat, L("ゲーム終了時に前面へ", "Restore on game exit"),
-                L("Minecraftが終了したらランチャーを前面に出す", "Bring the launcher to front when Minecraft exits"),
+            Add(cat, "ゲーム終了時に前面へ", "Restore on game exit", "Minecraftが終了したらランチャーを前面に出す", "Bring the launcher to front when Minecraft exits",
                 () => ShowToggle(L("ゲーム終了時に前面へ", "Restore on game exit"),
                     () => S.RestoreOnGameExit, v => { S.RestoreOnGameExit = v; S.Save(); }));
-            Add(cat, L("トレイ常駐", "Tray resident"),
-                L("最小化でタスクトレイに入る。ダブルクリックで復帰", "Minimize to the system tray; double-click to restore"),
+            Add(cat, "トレイ常駐", "Tray resident", "最小化でタスクトレイに入る。ダブルクリックで復帰", "Minimize to the system tray; double-click to restore",
                 () => ShowToggle(L("トレイ常駐", "Tray resident"),
                     () => S.TrayResident,
                     v => { S.TrayResident = v; S.Save(); ApplyTray(); }));
-            Add(cat, L("起動時最小化", "Start minimized"),
-                L("ランチャーを最小化した状態で起動", "Start the launcher minimized"),
+            Add(cat, "起動時最小化", "Start minimized", "ランチャーを最小化した状態で起動", "Start the launcher minimized",
                 () => ShowToggle(L("起動時最小化", "Start minimized"),
                     () => S.StartMinimized, v => { S.StartMinimized = v; S.Save(); }));
-            Add(cat, L("アニメーション無効化", "Disable animations"),
-                L("ページ遷移アニメーションを切る", "Turn off page transition animations"),
+            Add(cat, "アニメーション無効化", "Disable animations", "ページ遷移アニメーションを切る", "Turn off page transition animations",
                 () => ShowToggle(L("アニメーション無効化", "Disable animations"),
                     () => S.DisableAnimations,
                     v => { S.DisableAnimations = v; S.AnimatePageTransitions = !v; S.Save(); }));
-            Add(cat, L("フォントサイズ", "Font size"),
-                L("小 / 標準 / 大", "Small / standard / large"),
+            Add(cat, "フォントサイズ", "Font size", "小 / 標準 / 大", "Small / standard / large",
                 () => ShowChoice(L("フォントサイズ", "Font size"),
                     new[] { L("小", "Small"), L("標準", "Standard"), L("大", "Large") },
                     S.FontSizeMode,
                     i => { S.FontSizeMode = i; S.Save(); ApplyFontSize(); }));
-            Add(cat, L("コンパクト表示", "Compact display"),
-                L("画面全体を少し縮小して表示", "Scale the whole UI down slightly"),
+            Add(cat, "コンパクト表示", "Compact display", "画面全体を少し縮小して表示", "Scale the whole UI down slightly",
                 () => ShowToggle(L("コンパクト表示", "Compact display"),
                     () => S.CompactDisplay,
                     v => { S.CompactDisplay = v; S.Save(); ApplyCompact(); }));
-            Add(cat, L("背景画像カスタム", "Custom background"),
-                L("プレイ画面の背景画像を選ぶ", "Choose the play screen background image"),
+            Add(cat, "背景画像カスタム", "Custom background", "プレイ画面の背景画像を選ぶ", "Choose the play screen background image",
                 ChooseBackground);
-            Add(cat, L("起動音", "Startup sound"),
-                L("起動時の音のON/OFFと種類", "Startup sound on/off and kind"),
+            Add(cat, "起動音", "Startup sound", "起動時の音のON/OFFと種類", "Startup sound on/off and kind",
                 ShowStartupSound);
-            Add(cat2, L("自動バックアップ世代数", "Auto-backup generations"),
-                L("プレイ前自動バックアップを何世代残すか（1〜10）", "How many pre-play backups to keep (1-10)"),
+            Add(cat2, "自動バックアップ世代数", "Auto-backup generations", "プレイ前自動バックアップを何世代残すか（1〜10）", "How many pre-play backups to keep (1-10)",
                 () => ShowNumber(L("自動バックアップ世代数", "Auto-backup generations"),
                     L("1〜10。プレイ前自動バックアップ自体は既定OFFのままです。", "1-10. The pre-play backup itself stays off by default."),
                     S.AutoBackupGenerations, 1, 10,
                     v => { S.AutoBackupGenerations = v; S.Save(); }));
-            Add(cat2, L("バックアップ容量上限", "Backup size cap"),
-                L("自動バックアップの合計容量と上限（MB、0=無制限）", "Auto-backup total size and cap (MB, 0 = unlimited)"),
+            Add(cat2, "バックアップ容量上限", "Backup size cap", "自動バックアップの合計容量と上限（MB、0=無制限）", "Auto-backup total size and cap (MB, 0 = unlimited)",
                 ShowBackupSize);
-            Add(cat2, L("キャッシュ自動クリア", "Auto-clear old cache"),
-                L("起動時に30日より古いアイコンキャッシュ等を消す", "Delete icon cache etc. older than 30 days on startup"),
+            Add(cat2, "キャッシュ自動クリア", "Auto-clear old cache", "起動時に30日より古いアイコンキャッシュ等を消す", "Delete icon cache etc. older than 30 days on startup",
                 () => ShowToggle(L("キャッシュ自動クリア", "Auto-clear old cache"),
                     () => S.AutoClearOldCache,
                     v => { S.AutoClearOldCache = v; S.Save(); if (v) ClearOldCache(showResult: true); }));
-            Add(cat2, L("Minecraftプロセス監視", "Minecraft process monitor"),
-                L("実行中ならCPU/メモリを表示", "Show CPU/memory while Minecraft is running"),
+            Add(cat2, "Minecraftプロセス監視", "Minecraft process monitor", "実行中ならCPU/メモリを表示", "Show CPU/memory while Minecraft is running",
                 ShowProcessMonitor);
-            Add(cat2, L("プレイ履歴", "Play history"),
-                L("いつ何を遊んだかの一覧", "When you played what"),
+            Add(cat2, "プレイ履歴", "Play history", "いつ何を遊んだかの一覧", "When you played what",
                 ShowPlayHistory);
 
             ForwardToRegistry();
         }
 
-        private static void Add(string category, string name, string description, Action action) =>
-            Entries.Add(new Entry { Category = category, Name = name, Description = description, Action = action });
+        private static void Add((string Ja, string En) category,
+                                string nameJa, string nameEn,
+                                string descriptionJa, string descriptionEn,
+                                Action action) =>
+            Entries.Add(new Entry
+            {
+                Category = category.Ja, CategoryEn = category.En,
+                Name = nameJa, NameEn = nameEn,
+                Description = descriptionJa, DescriptionEn = descriptionEn,
+                Action = action,
+            });
 
         private static void ForwardToRegistry()
         {
-            try
-            {
-                var type = Type.GetType("BedrockLauncher.Pages.Toolbox.ToolboxRegistry, BedrockLauncher");
-                var method = type?.GetMethod("Register",
-                    BindingFlags.Public | BindingFlags.Static,
-                    null, new[] { typeof(string), typeof(string), typeof(string), typeof(Action) }, null);
-                if (method == null)
-                {
-                    Trace.WriteLine("ToolboxFeatures3: ToolboxRegistry.Register not found yet; entries kept in ToolboxFeatures3.Entries.");
-                    return;
-                }
-                foreach (var e in Entries)
-                    method.Invoke(null, new object[] { e.Category, e.Name, e.Description, e.Action });
-            }
-            catch (Exception ex)
-            {
-                Trace.WriteLine("ToolboxFeatures3 registry forward failed: " + ex);
-            }
+            foreach (var e in Entries)
+                ToolboxRegistry.Register(e.Category, e.CategoryEn,
+                    e.Name, e.NameEn, e.Description, e.DescriptionEn, e.Action);
         }
 
         // ---------------- startup ----------------
@@ -196,34 +181,48 @@ namespace BedrockLauncher.Handlers
             _startupDone = true;
             try
             {
-                HookMainWindow();
                 StartGameWatcher();
                 if (S.DisableAnimations) S.AnimatePageTransitions = false;
-                ApplyFontSize();
-                ApplyCompact();
-                ApplyTray();
                 if (S.StartupSoundEnabled) PlayStartupSound();
                 if (S.AutoClearOldCache)
                     Task.Run(() => ClearOldCache(showResult: false));
 
-                // Config/versions load asynchronously after the waiting
-                // dialog; retry the selection/auto-play a few times.
-                var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+                // Application.Current can exist before MainWindow is
+                // created/loaded, and config/versions load asynchronously
+                // after the waiting dialog. Retry until both are ready:
+                // applying font/compact/tray once against a null window
+                // silently lost those settings for the whole session, and
+                // StartMinimized was gated on having an installation.
+                var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
                 int tries = 0;
+                bool windowApplied = false, minimized = false, configApplied = false;
                 timer.Tick += (s, e) =>
                 {
                     tries++;
+                    bool windowReady = MainWin != null && MainWin.IsLoaded;
+                    if (windowReady && !windowApplied)
+                    {
+                        windowApplied = true;
+                        HookMainWindow();
+                        ApplyFontSize();
+                        ApplyCompact();
+                        ApplyTray();
+                    }
+                    if (windowReady && !minimized)
+                    {
+                        minimized = true;
+                        if (S.StartMinimized) MinimizeMainWindow();
+                    }
                     bool ready = MainDataModel.Default.Config?.CurrentProfile != null
                                  && MainDataModel.Default.Config.CurrentInstallation != null;
-                    if (ready || tries >= 15)
+                    if (ready && windowReady && !configApplied)
                     {
-                        timer.Stop();
-                        if (!ready) return;
-                        if (MainWin == null || !MainWin.IsLoaded) return;
+                        configApplied = true;
                         if (S.RestoreLastInstallation) ApplyRestoreLastInstallation(showResult: false);
-                        if (S.StartMinimized) MinimizeMainWindow();
                         if (S.AutoPlayOnStartup) StartAutoPlayCountdown();
                     }
+                    if ((windowApplied && configApplied) || tries >= 30)
+                        timer.Stop();
                 };
                 timer.Start();
             }
@@ -244,6 +243,7 @@ namespace BedrockLauncher.Handlers
             {
                 if (S.TrayResident && win.WindowState == WindowState.Minimized)
                 {
+                    _hiddenToTray = true;
                     win.Hide();
                     _trayIcon?.ShowBalloonTip(2000, "BedrockLauncher",
                         L("トレイに常駐しています。ダブルクリックで開きます。",
@@ -259,13 +259,14 @@ namespace BedrockLauncher.Handlers
             var win = MainWin;
             if (win == null) return;
             win.WindowState = WindowState.Minimized;
-            if (S.TrayResident) win.Hide();
+            if (S.TrayResident) { _hiddenToTray = true; win.Hide(); }
         }
 
         private static void RestoreMainWindow()
         {
             var win = MainWin;
             if (win == null) return;
+            _hiddenToTray = false;
             win.Show();
             if (win.WindowState == WindowState.Minimized) win.WindowState = WindowState.Normal;
             win.Activate();
@@ -316,6 +317,15 @@ namespace BedrockLauncher.Handlers
             {
                 Info(L("自動プレイ: 遊べる起動構成が選ばれていないので中止しました。",
                        "Auto-play cancelled: no playable installation is selected."));
+                return;
+            }
+            var running = GameProcesses();
+            bool alreadyRunning = running.Length > 0;
+            foreach (var proc in running) proc.Dispose();
+            if (alreadyRunning)
+            {
+                Info(L("自動プレイ: Minecraftが既に起動しているので中止しました。",
+                       "Auto-play cancelled: Minecraft is already running."));
                 return;
             }
             int remaining = 5;
@@ -452,12 +462,15 @@ namespace BedrockLauncher.Handlers
                         _trayIcon.Dispose();
                         _trayIcon = null;
                     }
-                    // Never leave the window hidden with no way back.
-                    if (MainWin != null && !MainWin.IsVisible) RestoreMainWindow();
+                    // Never leave the window hidden with no way back,
+                    // but do not resurrect a window hidden for another
+                    // reason (e.g. while the game is running).
+                    if (_hiddenToTray && MainWin != null && !MainWin.IsVisible)
+                        RestoreMainWindow();
                     return;
                 }
-                if (_trayIcon != null) return;
                 HookMainWindow();
+                if (_trayIcon != null) return;
                 var icon = System.Drawing.SystemIcons.Application;
                 try
                 {
@@ -510,13 +523,10 @@ namespace BedrockLauncher.Handlers
 
         private static void ApplyCompact()
         {
-            var win = MainWin;
-            if (win?.Content is FrameworkElement content)
-            {
-                content.LayoutTransform = S.CompactDisplay
-                    ? new ScaleTransform(0.92, 0.92)
-                    : null;
-            }
+            // Compact and text scale share the same LayoutTransform;
+            // applying compact alone wiped the text scale (and vice
+            // versa). The combined calculation lives in TF6.
+            ToolboxFeatures6.ApplyTextScale();
         }
 
         // ---------------- 10: custom background ----------------
@@ -570,6 +580,7 @@ namespace BedrockLauncher.Handlers
                 IsChecked = S.StartupSoundEnabled,
                 Margin = new Thickness(0, 0, 0, 10),
                 FontSize = 14,
+                Foreground = Brushes.White,
             };
             panel.Children.Add(check);
             var kinds = new[]
@@ -583,9 +594,12 @@ namespace BedrockLauncher.Handlers
                 var radio = new RadioButton
                 {
                     Content = kinds[i],
-                    IsChecked = S.StartupSoundKind == i,
+                    IsChecked = (S.StartupSoundKind >= 0 &&
+                                 S.StartupSoundKind < kinds.Length
+                                     ? S.StartupSoundKind : 0) == i,
                     Margin = new Thickness(0, 2, 0, 2),
                     FontSize = 14,
+                    Foreground = Brushes.White,
                 };
                 radios.Add(radio);
                 panel.Children.Add(radio);
@@ -641,9 +655,33 @@ namespace BedrockLauncher.Handlers
         {
             if (!Directory.Exists(path)) return 0;
             long total = 0;
-            foreach (string file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+            var stack = new Stack<string>();
+            stack.Push(path);
+            while (stack.Count > 0)
             {
-                try { total += new FileInfo(file).Length; } catch { }
+                string dir = stack.Pop();
+                try
+                {
+                    foreach (string file in Directory.EnumerateFiles(dir))
+                    {
+                        try
+                        {
+                            if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0) continue;
+                            total += new FileInfo(file).Length;
+                        }
+                        catch { }
+                    }
+                    foreach (string sub in Directory.EnumerateDirectories(dir))
+                    {
+                        try
+                        {
+                            if ((File.GetAttributes(sub) & FileAttributes.ReparsePoint) != 0) continue;
+                            stack.Push(sub);
+                        }
+                        catch { }
+                    }
+                }
+                catch { /* unreadable subtree: report what we could measure */ }
             }
             return total;
         }
@@ -661,8 +699,16 @@ namespace BedrockLauncher.Handlers
             try
             {
                 long size = DirectorySize(AutoBackupFolder);
-                int count = Directory.Exists(AutoBackupFolder)
-                    ? Directory.GetFiles(AutoBackupFolder, "*.zip").Length : 0;
+                int count = 0;
+                if (Directory.Exists(AutoBackupFolder))
+                {
+                    try
+                    {
+                        count = Directory.GetFiles(AutoBackupFolder, "*.zip",
+                            SearchOption.AllDirectories).Length;
+                    }
+                    catch { count = Directory.GetFiles(AutoBackupFolder, "*.zip").Length; }
+                }
                 ShowNumber(
                     L("バックアップ容量上限", "Backup size cap"),
                     string.Format(
@@ -703,12 +749,32 @@ namespace BedrockLauncher.Handlers
                                             Path.Combine(iconCache, inst.IconPath)));
                 }
                 catch { /* if unsure, the age check still applies */ }
-                if (Directory.Exists(iconCache))
-                    targets.AddRange(Directory.EnumerateFiles(iconCache, "*", SearchOption.AllDirectories)
-                        .Where(f => !referencedIcons.Contains(Path.GetFullPath(f))));
+                // At startup this can run before profiles are loaded;
+                // with no referenced-icon knowledge, deleting "old"
+                // icons would delete custom icons still in use.
+                bool configLoaded = MainDataModel.Default.Config?.profiles != null &&
+                                    MainDataModel.Default.Config.profiles.Count > 0;
+                if (configLoaded && Directory.Exists(iconCache))
+                {
+                    try
+                    {
+                        targets.AddRange(Directory.EnumerateFiles(iconCache, "*", SearchOption.AllDirectories)
+                            .Where(f => !referencedIcons.Contains(Path.GetFullPath(f))));
+                    }
+                    catch (Exception ex) { errors.Add(iconCache + ": " + ex.Message); }
+                }
                 string versions = MainDataModel.Default.FilePaths.VersionsFolder;
                 if (Directory.Exists(versions))
-                    targets.AddRange(Directory.EnumerateFiles(versions, "*.rejected-*", SearchOption.TopDirectoryOnly));
+                {
+                    // Quarantined packages live inside version folders
+                    // (<package>.rejected-<stamp>), not at the top level.
+                    try
+                    {
+                        targets.AddRange(Directory.EnumerateFiles(
+                            versions, "*.rejected-*", SearchOption.AllDirectories));
+                    }
+                    catch (Exception ex) { errors.Add(versions + ": " + ex.Message); }
+                }
                 foreach (string file in targets)
                 {
                     try
@@ -771,6 +837,7 @@ namespace BedrockLauncher.Handlers
                                 i.LastPlayed.ToString("yyyy-MM-dd HH:mm"), i.DisplayName_Full));
                     }
                 }
+                lines.Sort((a, b) => string.Compare(b, a, StringComparison.Ordinal));
                 string text = lines.Count > 0
                     ? string.Join("\n", lines.Take(100))
                     : L("プレイ履歴はまだありません。", "No play history yet.");
@@ -808,7 +875,12 @@ namespace BedrockLauncher.Handlers
                 var seconds = obj["seconds"] ?? obj["durationSeconds"] ?? obj["totalSeconds"];
                 if (name != null || when != null)
                 {
-                    string line = ((when ?? "") + "  " + (name ?? "")).Trim();
+                    string whenText = when ?? "";
+                    if (DateTime.TryParse(whenText, CultureInfo.InvariantCulture,
+                            DateTimeStyles.RoundtripKind, out var parsedWhen))
+                        whenText = parsedWhen.ToString("yyyy-MM-dd HH:mm",
+                            CultureInfo.InvariantCulture);
+                    string line = (whenText + "  " + (name ?? "")).Trim();
                     if (seconds != null && double.TryParse(seconds.ToString(), out double sec))
                         line += string.Format(L("（{0:F0} 分）", " ({0:F0} min)"), sec / 60.0);
                     lines.Add(line);
@@ -844,14 +916,19 @@ namespace BedrockLauncher.Handlers
                 HorizontalAlignment = HorizontalAlignment.Right,
                 Margin = new Thickness(0, 14, 0, 0),
             };
-            foreach (var (text, _) in buttons)
+            for (int i = 0; i < buttons.Length; i++)
             {
                 row.Children.Add(new Button
                 {
-                    Content = text,
+                    Content = buttons[i].text,
                     MinWidth = 90,
                     Margin = new Thickness(8, 0, 0, 0),
                     Padding = new Thickness(10, 5, 10, 5),
+                    // Enter = first button, Esc = last (cancel/close):
+                    // keyboard users previously got no reaction from
+                    // either key in these dialogs.
+                    IsDefault = i == 0,
+                    IsCancel = buttons.Length > 1 && i == buttons.Length - 1,
                 });
             }
             Grid.SetRow(row, 1);
@@ -903,12 +980,14 @@ namespace BedrockLauncher.Handlers
             {
                 var panel = new StackPanel();
                 var radios = new List<RadioButton>();
+                int selected = current >= 0 && current < options.Length
+                    ? current : Math.Min(1, options.Length - 1);
                 for (int i = 0; i < options.Length; i++)
                 {
                     var radio = new RadioButton
                     {
                         Content = options[i],
-                        IsChecked = i == current,
+                        IsChecked = i == selected,
                         FontSize = 15,
                         Foreground = Brushes.White,
                         Margin = new Thickness(0, 3, 0, 3),
@@ -925,7 +1004,12 @@ namespace BedrockLauncher.Handlers
                     try
                     {
                         int index = radios.FindIndex(r => r.IsChecked == true);
-                        if (index >= 0) set(index);
+                        if (index < 0)
+                        {
+                            Info(L("項目を選んでください。", "Select an item first."));
+                            return;
+                        }
+                        set(index);
                         win.Close();
                     }
                     catch (Exception ex) { Error(ex); }

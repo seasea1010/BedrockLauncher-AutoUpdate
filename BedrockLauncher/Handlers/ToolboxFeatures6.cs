@@ -14,6 +14,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Xml.Linq;
 using BedrockLauncher.Classes;
@@ -42,8 +43,7 @@ namespace BedrockLauncher.Handlers
     /// </summary>
     public static class ToolboxFeatures6
     {
-        private static bool Ja =>
-            CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ja";
+        private static bool Ja => ExtraL10n.Ja;
         private static string L(string ja, string en) => Ja ? ja : en;
         private static LauncherSettings S => LauncherSettings.Default;
         private static string DataDir => Path.Combine(AppContext.BaseDirectory, "data");
@@ -393,10 +393,28 @@ namespace BedrockLauncher.Handlers
                     entry["displayName"] = r.Installation.DisplayName_Full;
                     root[uuid] = entry;
                     SaveJson("launch-options.json", root);
-                    foreach (var prop in env.Properties())
-                        Environment.SetEnvironmentVariable(prop.Name, (string)prop.Value);
-                    status.Text = L("保存しました。環境変数はこのプロセスに反映済みです。次回起動時も、選択中の起動構成の分が自動で入ります。",
-                                    "Saved. Env vars applied to this process; on next launch the selected installation's vars load automatically.");
+                    bool isCurrent = string.Equals(uuid,
+                        MainDataModel.Default.Config?.CurrentInstallation?.InstallationUUID,
+                        StringComparison.OrdinalIgnoreCase);
+                    if (isCurrent)
+                    {
+                        foreach (var prop in env.Properties())
+                            Environment.SetEnvironmentVariable(prop.Name, (string)prop.Value);
+                        // Keys the user deleted must leave this process too,
+                        // or the game keeps inheriting them until restart.
+                        foreach (var old in envObj.Properties())
+                            if (env[old.Name] == null)
+                                Environment.SetEnvironmentVariable(old.Name, null);
+                        status.Text = L("保存しました。環境変数はこのプロセスに反映済みです。次回起動時も、選択中の起動構成の分が自動で入ります。",
+                                        "Saved. Env vars applied to this process; on next launch the selected installation's vars load automatically.");
+                    }
+                    else
+                    {
+                        // Applying a non-selected installation's vars to the
+                        // process would leak them into the selected one's game.
+                        status.Text = L("保存しました。この起動構成を選んでプレイするときに反映されます（今のプロセスには入れていません）。",
+                                        "Saved. These apply when this installation is selected (not applied to the current process).");
+                    }
                 }
                 catch (Exception ex) { ToolboxUi.Error(L("保存に失敗しました。", "Failed to save."), ex); }
             }, accent: true));
@@ -408,6 +426,8 @@ namespace BedrockLauncher.Handlers
                                          "Delete launch options for this installation?"))) return;
                 root.Remove(uuid);
                 SaveJson("launch-options.json", root);
+                foreach (var old in envObj.Properties())
+                    Environment.SetEnvironmentVariable(old.Name, null);
                 window.Close();
             }));
             panel.Children.Add(buttons);
@@ -468,12 +488,24 @@ namespace BedrockLauncher.Handlers
                 var seenParsed = VersionWatch.ParseVersion(seen);
                 var latestParsed = VersionWatch.ParseVersion(latest.Name);
                 if (seenParsed == null || latestParsed == null || latestParsed <= seenParsed) return;
-                root["lastSeenRelease"] = latest.Name;
-                SaveJson("download-reservation.json", root);
+                // Do not mark seen yet: if there is no installation to
+                // download into, or the download fails, the offer must
+                // not be silently consumed.
                 Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
                     OfferDownload(latest)));
             }
             catch (Exception ex) { Trace.WriteLine("ToolboxFeatures6 CheckNewRelease: " + ex); }
+        }
+
+        private static void MarkReleaseSeen(string name)
+        {
+            try
+            {
+                var root = LoadJsonQuiet("download-reservation.json");
+                root["lastSeenRelease"] = name;
+                SaveJson("download-reservation.json", root);
+            }
+            catch (Exception ex) { Trace.WriteLine("MarkReleaseSeen: " + ex.Message); }
         }
 
         private static void OfferDownload(MCVersion version)
@@ -482,6 +514,7 @@ namespace BedrockLauncher.Handlers
             try { installed = version.IsInstalled; } catch { }
             if (installed)
             {
+                MarkReleaseSeen(version.Name);
                 ToolboxUi.Info(L($"新しい正式版 {version.Name} は既にダウンロード済みです。",
                                  $"Release {version.Name} is already downloaded."));
                 return;
@@ -489,11 +522,15 @@ namespace BedrockLauncher.Handlers
             if (!ToolboxUi.Confirm(L(
                     $"新しい正式版 {version.Name} が出ました。今すぐダウンロードしますか？\n（ダウンロード後はプレイ画面からそのまま遊べます）",
                     $"Release {version.Name} is out. Download it now?")))
+            {
+                MarkReleaseSeen(version.Name);
                 return;
-            _ = DownloadVersionNowAsync(version);
+            }
+            _ = DownloadVersionNowAsync(version, markSeenOnSuccess: true);
         }
 
-        private static async Task DownloadVersionNowAsync(MCVersion version)
+        private static async Task DownloadVersionNowAsync(MCVersion version,
+                                                          bool markSeenOnSuccess = false)
         {
             try
             {
@@ -511,8 +548,26 @@ namespace BedrockLauncher.Handlers
                         target.Installation.DirectoryName_Full);
                 ToolboxUi.Info(L($"{version.Name} のダウンロードを開始します。進捗はプレイ画面の表示に従ってください。",
                                  $"Downloading {version.Name}. Watch progress on the play screen."));
-                bool ok = await MainDataModel.Default.PackageManager
-                    .InstallPackage(version, dirPath);
+                // Same dispatch as MainDataModel.Install: the latest
+                // release is a GDK package, and InstallPackage is the
+                // UWP-only pipeline, so sending it there always failed.
+                bool ok;
+                if (version.PackageType == PackageType.GDK)
+                {
+                    await MainDataModel.Default.PackageManager
+                        .InstallGdkPackage(version, dirPath);
+                    // InstallGdkPackage reports failures through its own
+                    // error dialog and returns no bool; the downloaded
+                    // package / validated install record is the success
+                    // signal (same IsInstalled the offer check uses).
+                    ok = SafeInstalled(version);
+                }
+                else
+                {
+                    ok = await MainDataModel.Default.PackageManager
+                        .InstallPackage(version, dirPath);
+                }
+                if (ok && markSeenOnSuccess) MarkReleaseSeen(version.Name);
                 ToolboxUi.Info(ok
                     ? L($"{version.Name} のダウンロードが完了しました。",
                         $"{version.Name} downloaded.")
@@ -647,15 +702,42 @@ namespace BedrockLauncher.Handlers
             }, accent: true));
             buttons.Children.Add(ToolboxUi.MakeButton(L("一時停止", "Pause"), () =>
             {
+                if (cts == null)
+                {
+                    status.Text = L("ダウンロードは実行されていません。",
+                                    "No download is running.");
+                    return;
+                }
                 paused = true;
-                cts?.Cancel();
+                status.Text = L("一時停止しています…", "Pausing…");
+                cts.Cancel();
             }));
             buttons.Children.Add(ToolboxUi.MakeButton(L("キャンセル（部分ファイル削除）", "Cancel (delete partial)"), () =>
             {
+                if (cts == null)
+                {
+                    status.Text = L("ダウンロードは実行されていません。",
+                                    "No download is running.");
+                    return;
+                }
                 paused = false;
-                cts?.Cancel();
+                status.Text = L("キャンセルしています…", "Cancelling…");
+                cts.Cancel();
             }));
             panel.Children.Add(buttons);
+            window.Closing += (s, e) =>
+            {
+                if (cts == null) return;
+                if (!ToolboxUi.Confirm(L(
+                        "ダウンロードが実行中です。窓を閉じると一時停止扱いになり、.partファイルが残ります。閉じますか？",
+                        "A download is running. Closing pauses it and keeps the .part file. Close anyway?")))
+                {
+                    e.Cancel = true;
+                    return;
+                }
+                paused = true;
+                cts.Cancel();
+            };
             window.ShowDialog();
         }
 
@@ -688,7 +770,14 @@ namespace BedrockLauncher.Handlers
             if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable &&
                 existing > 0)
             {
-                // The .part is already the whole file.
+                // 416 alone does not prove completeness (the .part could
+                // be longer than the real file). Verify against the total
+                // the server reports when it provides one.
+                long? total416 = response.Content.Headers.ContentRange?.Length;
+                if (total416.HasValue && total416.Value != existing)
+                    throw new InvalidOperationException(L(
+                        "途中ファイルのサイズがサーバーの合計と合いません。キャンセル（部分ファイル削除）して最初から落とし直してください。",
+                        "Partial file size does not match the server total. Cancel (delete partial) and download from scratch."));
                 FinishDownload(part, destination);
                 progress(existing, existing);
                 return;
@@ -779,11 +868,14 @@ namespace BedrockLauncher.Handlers
                     return;
                 }
                 string host = hostBox.Text.Trim();
+                bool bracketedV6 = host.StartsWith("[") && host.EndsWith("]") &&
+                                   host.Contains(":");
                 if (host.Length > 0 && (host.Contains("://") || host.Contains("/") ||
-                                        host.Any(char.IsWhiteSpace) || host.Contains(":")))
+                                        host.Any(char.IsWhiteSpace) ||
+                                        (host.Contains(":") && !bracketedV6)))
                 {
-                    ToolboxUi.Error(L("ホストは名前かIPアドレスだけを入れてください（http:// やポートは不要）。",
-                                      "Host must be a bare name or IP (no scheme, port, or spaces)."));
+                    ToolboxUi.Error(L("ホストは名前かIPアドレスだけを入れてください（http:// やポートは不要。IPv6は [::1] の形）。",
+                                      "Host must be a bare name or IP (no scheme, port, or spaces; IPv6 as [::1])."));
                     return;
                 }
                 S.ProxyHost = host;
@@ -795,13 +887,28 @@ namespace BedrockLauncher.Handlers
             }, accent: true));
             buttons.Children.Add(ToolboxUi.MakeButton(L("接続テスト", "Test connection"), () =>
             {
-                status.Text = L("テスト中…", "Testing…");
+                // Test the values in the fields, not the last saved ones:
+                // testing stale settings after editing lied about the result.
+                string testHost = hostBox.Text.Trim();
+                if (testHost.Length == 0 ||
+                    !int.TryParse(portBox.Text.Trim(), out int testPort) ||
+                    testPort <= 0 || testPort > 65535)
+                {
+                    status.Text = L("ホストとポート（1〜65535）を入力してください。",
+                                    "Enter a host and a port (1-65535).");
+                    return;
+                }
+                status.Text = L("テスト中…（入力中の値でテストします）",
+                                "Testing… (using the values in the fields)");
                 _ = Task.Run(async () =>
                 {
                     try
                     {
-                        using var handler = new HttpClientHandler();
-                        ApplyProxyToHandler(handler);
+                        using var handler = new HttpClientHandler
+                        {
+                            UseProxy = true,
+                            Proxy = new WebProxy(testHost, testPort),
+                        };
                         using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
                         var sw = Stopwatch.StartNew();
                         using var resp = await client.GetAsync("https://github.com",
@@ -822,20 +929,25 @@ namespace BedrockLauncher.Handlers
             window.ShowDialog();
         }
 
+        private static Dictionary<string, string> _originalProxyEnv;
+
         private static void ApplyProxyEnvironment()
         {
+            string[] keys = { "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy" };
+            // Remember whatever the process started with, so disabling the
+            // proxy restores it instead of deleting the user's own vars.
+            _originalProxyEnv ??= keys.ToDictionary(
+                k => k, k => Environment.GetEnvironmentVariable(k));
             if (S.ProxyEnabled && !string.IsNullOrWhiteSpace(S.ProxyHost))
             {
                 string proxy = $"http://{S.ProxyHost.Trim()}:{S.ProxyPort}";
-                Environment.SetEnvironmentVariable("HTTP_PROXY", proxy);
-                Environment.SetEnvironmentVariable("HTTPS_PROXY", proxy);
-                Environment.SetEnvironmentVariable("http_proxy", proxy);
-                Environment.SetEnvironmentVariable("https_proxy", proxy);
+                foreach (string key in keys)
+                    Environment.SetEnvironmentVariable(key, proxy);
             }
             else
             {
-                foreach (string key in new[] { "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy" })
-                    Environment.SetEnvironmentVariable(key, null);
+                foreach (string key in keys)
+                    Environment.SetEnvironmentVariable(key, _originalProxyEnv[key]);
             }
         }
 
@@ -853,13 +965,28 @@ namespace BedrockLauncher.Handlers
                 {
                     if (v && !_savedAutoUpdate.HasValue) _savedAutoUpdate = S.AutoUpdate;
                     S.OfflineMode = v;
-                    S.Save();
-                    if (v) S.AutoUpdate = false; // in-memory; restored on exit (see OnAppReady)
+                    if (v)
+                    {
+                        S.AutoUpdate = false; // in-memory; restored on exit (see OnAppReady)
+                        S.Save();
+                    }
+                    else
+                    {
+                        // Restore now, before Save: saving while AutoUpdate
+                        // is still the in-memory false would persist it and
+                        // permanently lose the user's preference.
+                        if (_savedAutoUpdate.HasValue)
+                        {
+                            S.AutoUpdate = _savedAutoUpdate.Value;
+                            _savedAutoUpdate = null;
+                        }
+                        S.Save();
+                    }
                     ToolboxUi.Info(v
                         ? L("オフラインにしました。次回起動時からも有効です。自動更新の保存設定自体は変えていません。",
                             "Offline on. Your saved auto-update preference is unchanged.")
-                        : L("オフラインを解除しました。自動更新は次回起動時から元の設定に戻ります。",
-                            "Offline off. Auto-update returns to your saved setting next launch."));
+                        : L("オフラインを解除しました。自動更新は元の設定に戻りました。",
+                            "Offline off. Auto-update is back to your saved setting."));
                 });
             window.ShowDialog();
         }
@@ -922,11 +1049,15 @@ namespace BedrockLauncher.Handlers
                             Subtitle = L($"キー {present}/{total}、翻訳済み {translated}（{pct:F1}%）",
                                          $"keys {present}/{total}, translated {translated} ({pct:F1}%)"),
                             ButtonText = L("書き出し", "Export"),
+                            NoRefresh = true,
                             OnButton = () => ExportLang(captured),
                         }));
                     }
-                    rows.AddRange(scored.OrderByDescending(x => x.Pct).Select(x => x.Row));
-                    return rows;
+                    // Unreadable languages go last, not first.
+                    var result = scored.OrderByDescending(x => x.Pct)
+                        .Select(x => x.Row).ToList();
+                    result.AddRange(rows);
+                    return result;
                 });
         }
 
@@ -954,7 +1085,7 @@ namespace BedrockLauncher.Handlers
 
         private static ResourceDictionary _contrastDict;
 
-        private static void ApplyTextScale()
+        internal static void ApplyTextScale()
         {
             var win = Application.Current?.MainWindow;
             if (win?.Content is FrameworkElement content)
@@ -1014,7 +1145,9 @@ namespace BedrockLauncher.Handlers
                 TickFrequency = 5, IsSnapToTickEnabled = true,
                 Margin = new Thickness(0, 0, 0, 8),
             };
-            var scaleLabel = ToolboxUi.Label(string.Empty, 12, brush: ToolboxUi.MutedBrush);
+            var scaleLabel = ToolboxUi.Label(
+                Math.Clamp(S.TextScalePercent, 80, 150) + "%", 12,
+                brush: ToolboxUi.MutedBrush);
             slider.ValueChanged += (s, e) =>
             {
                 S.TextScalePercent = (int)Math.Round(slider.Value);
@@ -1022,6 +1155,12 @@ namespace BedrockLauncher.Handlers
                 ApplyTextScale();
             };
             slider.LostMouseCapture += (s, e) => GuardSet(() => S.Save());
+            // Keyboard adjustment never raises mouse capture loss.
+            slider.LostKeyboardFocus += (s, e) => GuardSet(() => S.Save());
+            slider.KeyDown += (s, e) =>
+            {
+                if (e.Key == Key.Enter) GuardSet(() => S.Save());
+            };
             panel.Children.Add(slider);
             panel.Children.Add(scaleLabel);
             panel.Children.Add(ToolboxUi.Label(
@@ -1063,6 +1202,7 @@ namespace BedrockLauncher.Handlers
                     sb.AppendLine(child.Text);
                 ToolboxUi.CopyToClipboard(sb.ToString());
             });
+            copyButton.IsEnabled = false;
             panel.Children.Add(copyButton);
             _ = Task.Run(() =>
             {
@@ -1070,6 +1210,7 @@ namespace BedrockLauncher.Handlers
                 window.Dispatcher.BeginInvoke(new Action(() =>
                 {
                     status.Text = L("診断完了", "Done");
+                    copyButton.IsEnabled = true;
                     foreach (string line in lines)
                         results.Children.Add(ToolboxUi.Label(line, 13));
                 }));
@@ -1215,17 +1356,25 @@ namespace BedrockLauncher.Handlers
                   "Encodes settings only (name, version, mode). No save data included."),
                 12, brush: ToolboxUi.MutedBrush));
             panel.Children.Add(ToolboxUi.Label(L("コードを作る", "Create a code"), 14, bold: true));
-            foreach (var r in Installations().Where(x => !x.Installation.ReadOnly).Take(30))
+            var shareable = Installations()
+                .Where(x => !x.Installation.ReadOnly).ToList();
+            if (shareable.Count == 0)
+                panel.Children.Add(ToolboxUi.Label(
+                    L("コードを作れる起動構成がありません。",
+                      "No installations available to create a code from."),
+                    13, brush: ToolboxUi.MutedBrush));
+            if (shareable.Count > 30)
+                panel.Children.Add(ToolboxUi.Label(
+                    L($"起動構成が多いため先頭30件だけ表示しています（全{shareable.Count}件）。",
+                      $"Showing the first 30 of {shareable.Count} installations."),
+                    12, brush: ToolboxUi.MutedBrush));
+            foreach (var r in shareable.Take(30))
             {
                 var captured = r;
                 panel.Children.Add(ToolboxUi.MakeButton(
                     L($"「{r.Installation.DisplayName_Full}」のコードをコピー",
                       $"Copy code for \"{r.Installation.DisplayName_Full}\""),
-                    () =>
-                    {
-                        ToolboxUi.CopyToClipboard(MakeShareCode(captured));
-                        ToolboxUi.Info(L("コードをコピーしました。", "Code copied."));
-                    }));
+                    () => ToolboxUi.CopyToClipboard(MakeShareCode(captured))));
             }
             panel.Children.Add(ToolboxUi.Label(L("コードから取り込む", "Import from code"), 14, bold: true));
             var codeBox = ToolboxUi.MakeTextBox(string.Empty);
@@ -1248,6 +1397,16 @@ namespace BedrockLauncher.Handlers
                 }
             }, accent: true));
             window.ShowDialog();
+        }
+
+        private static string ValidIconPath(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return null;
+            string ext = Path.GetExtension(path).ToLowerInvariant();
+            if (ext != ".png" && ext != ".jpg" && ext != ".jpeg" &&
+                ext != ".bmp" && ext != ".ico")
+                return null;
+            return File.Exists(path) ? path : null;
         }
 
         private static void ImportShareCode(string code)
@@ -1284,7 +1443,10 @@ namespace BedrockLauncher.Handlers
                 VersioningMode = Enum.IsDefined(typeof(VersioningMode), (int?)obj["versioningMode"] ?? 3)
                     ? (VersioningMode)((int?)obj["versioningMode"] ?? 3)
                     : VersioningMode.None,
-                IconPath = (string)obj["iconPath"],
+                // Only accept an icon path that exists and looks like an
+                // image; a crafted code must not point the launcher at
+                // arbitrary files.
+                IconPath = ValidIconPath((string)obj["iconPath"]),
                 IsCustomIcon = false,
                 ReadOnly = false,
                 InstallationUUID = Guid.NewGuid().ToString(),
@@ -1310,7 +1472,8 @@ namespace BedrockLauncher.Handlers
                     if (!Directory.Exists(dir)) continue;
                     try
                     {
-                        files.AddRange(Directory.EnumerateFiles(dir)
+                        files.AddRange(Directory
+                            .EnumerateFiles(dir, "*", SearchOption.AllDirectories)
                             .Where(f => f.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
                                         f.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ||
                                         f.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase)));
@@ -1318,7 +1481,8 @@ namespace BedrockLauncher.Handlers
                     catch (Exception ex) { Trace.WriteLine("screenshot scan: " + ex.Message); }
                 }
             }
-            return files.OrderByDescending(f =>
+            return files.Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderByDescending(f =>
             {
                 try { return File.GetLastWriteTime(f); } catch { return DateTime.MinValue; }
             }).ToList();
@@ -1326,10 +1490,15 @@ namespace BedrockLauncher.Handlers
 
         private static void ShowScreenshotNotes()
         {
+            int totalShots = AllScreenshotFiles().Count;
+            string subtitle = L("スクショを選んでワールド名・座標メモを付けられます。メモは data/screenshot-notes.json に保存されます。",
+                                "Pick a screenshot to attach a world/coordinate note. Saved to data/screenshot-notes.json.");
+            if (totalShots > 200)
+                subtitle += L($" 新しい順に200件だけ表示しています（全{totalShots}件）。",
+                              $" Showing the newest 200 of {totalShots}.");
             ToolboxUi.ShowList(
                 L("スクリーンショット整理", "Screenshot notes"),
-                L("スクショを選んでワールド名・座標メモを付けられます。メモは data/screenshot-notes.json に保存されます。",
-                  "Pick a screenshot to attach a world/coordinate note. Saved to data/screenshot-notes.json."),
+                subtitle,
                 () =>
                 {
                     var notes = LoadJsonQuiet("screenshot-notes.json");
@@ -1396,7 +1565,7 @@ namespace BedrockLauncher.Handlers
                 foreach (var prop in dailyObj.Properties())
                     if (DateTime.TryParse(prop.Name, CultureInfo.InvariantCulture,
                             DateTimeStyles.None, out var day))
-                        daily[day.Date] = (long?)prop.Value ?? 0;
+                        daily[day.Date] = Math.Max(0, (long?)prop.Value ?? 0);
             }
             var entries = root["entries"] as JArray ?? root["Entries"] as JArray;
             if (entries == null && root.Type == JTokenType.Object)
@@ -1414,7 +1583,8 @@ namespace BedrockLauncher.Handlers
             {
                 foreach (var token in entries.OfType<JObject>())
                 {
-                    long seconds = (long?)token["TotalSeconds"] ?? (long?)token["totalSeconds"] ?? 0;
+                    long seconds = Math.Max(0,
+                        (long?)token["TotalSeconds"] ?? (long?)token["totalSeconds"] ?? 0);
                     totalSeconds += seconds;
                     if (dailyObj == null)
                     {
@@ -1427,6 +1597,8 @@ namespace BedrockLauncher.Handlers
                     }
                 }
             }
+            // Daily-only records must not report a zero total.
+            totalSeconds = Math.Max(totalSeconds, daily.Values.Sum());
             if (totalSeconds == 0 && daily.Count == 0)
             {
                 panel.Children.Add(ToolboxUi.Label(

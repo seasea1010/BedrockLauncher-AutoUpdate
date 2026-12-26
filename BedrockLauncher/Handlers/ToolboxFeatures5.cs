@@ -83,8 +83,7 @@ namespace BedrockLauncher.Handlers
 
         // ---------- shared helpers ----------
 
-        private static bool Ja =>
-            CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ja";
+        private static bool Ja => ExtraL10n.Ja;
         private static string L(string ja, string en) => Ja ? ja : en;
 
         private static void Guard(Action body) =>
@@ -105,31 +104,20 @@ namespace BedrockLauncher.Handlers
         }
 
         /// <summary>
-        /// Resolves the com.mojang root of an installation the same way the
-        /// pack manager does (packageData itself, or the UWP/GDK layouts).
+        /// All com.mojang roots of an installation (GDK: one per signed-in
+        /// account under Users\<id> plus Users\Shared; UWP: packageData
+        /// itself). Reads aggregate them; writes route per subfolder via
+        /// InstallationDataPaths.SubfolderForWrite.
         /// </summary>
-        private static string ResolveComMojang(ToolboxUi.InstallationRef inst)
+        private static string WriteFolder(ToolboxUi.InstallationRef inst, string subFolder) =>
+            InstallationDataPaths.SubfolderForWrite(inst.PackageData, subFolder,
+                inst.Installation?.Version?.PackageType);
+
+        private static void OpenOrCreateFolder(string folder)
         {
-            string packageData = inst?.PackageData;
-            if (string.IsNullOrEmpty(packageData) || !Directory.Exists(packageData))
-                return null;
-            string[] candidates =
-            {
-                packageData,
-                Path.Combine(packageData, "games", "com.mojang"),
-                Path.Combine(packageData, "LocalState", "games", "com.mojang"),
-                Path.Combine(packageData, "Users", "Shared", "games", "com.mojang"),
-            };
-            string[] markers =
-            {
-                "minecraftWorlds", "resource_packs", "behavior_packs",
-                "skin_packs", "world_templates", "Screenshots", "custom_skins",
-            };
-            string hit = candidates.FirstOrDefault(c =>
-                markers.Any(m => Directory.Exists(Path.Combine(c, m))));
-            if (hit != null) return hit;
-            var found = ToolboxUi.FindComMojangFolders(packageData);
-            return found.Count > 0 ? found[0] : packageData;
+            // "Open" on a not-yet-created pack folder used to just error.
+            if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
+            ToolboxUi.OpenFolder(folder);
         }
 
         private static void PickInstallation(string titleJa, string titleEn,
@@ -147,19 +135,20 @@ namespace BedrockLauncher.Handlers
                 () => installations.Select(inst => new ToolboxUi.Row
                 {
                     Title = inst.Display,
-                    Subtitle = ResolveComMojang(inst) ??
-                               L("データフォルダーが見つかりません", "Data folder not found"),
+                    Subtitle = string.IsNullOrEmpty(inst.PackageData)
+                        ? L("データフォルダーが見つかりません", "Data folder not found")
+                        : inst.PackageData,
                     ButtonText = L("選ぶ", "Select"),
+                    CloseOnButton = true,
                     OnButton = () =>
                     {
-                        string root = ResolveComMojang(inst);
-                        if (root == null)
+                        if (string.IsNullOrEmpty(inst.PackageData))
                         {
                             ToolboxUi.Error(L("この起動構成のデータフォルダーが見つかりません: ",
                                               "Data folder not found for this installation: ") + inst.Display);
                             return;
                         }
-                        onPick(inst, root);
+                        onPick(inst, inst.PackageData);
                     },
                 }).ToList());
         }
@@ -282,16 +271,23 @@ namespace BedrockLauncher.Handlers
             return info;
         }
 
-        private static List<PackInfo> ScanPacks(string comMojang, string subFolder)
+        /// <summary>Scans a pack subfolder across every com.mojang root of
+        /// the installation (packs live under Users\Shared on GDK, but an
+        /// account/UWP root can hold some too).</summary>
+        private static List<PackInfo> ScanPacks(string packageData, string subFolder)
         {
-            string dir = Path.Combine(comMojang, subFolder);
             var list = new List<PackInfo>();
-            if (!Directory.Exists(dir)) return list;
-            foreach (string packDir in Directory.EnumerateDirectories(dir))
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string dir in InstallationDataPaths
+                         .ExistingSubfolders(packageData, subFolder))
             {
-                if ((File.GetAttributes(packDir) & FileAttributes.ReparsePoint) != 0)
-                    continue;
-                list.Add(ReadPack(packDir));
+                foreach (string packDir in Directory.EnumerateDirectories(dir))
+                {
+                    if (!seen.Add(packDir)) continue;
+                    if ((File.GetAttributes(packDir) & FileAttributes.ReparsePoint) != 0)
+                        continue;
+                    list.Add(ReadPack(packDir));
+                }
             }
             return list.OrderBy(p => p.DisplayName,
                 StringComparer.CurrentCultureIgnoreCase).ToList();
@@ -325,13 +321,13 @@ namespace BedrockLauncher.Handlers
             string[] files = dialog.FileNames;
 
             PickInstallation("取り込み先の起動構成", "Import target installation",
-                (inst, comMojang) =>
+                (inst, packageData) =>
                 {
                     if (!ConfirmIfGameRunning("取り込む", "Importing packs")) return;
                     var results = new List<string>();
                     foreach (string file in files)
                     {
-                        try { results.AddRange(ImportOneFile(file, comMojang)); }
+                        try { results.AddRange(ImportOneFile(file, inst)); }
                         catch (Exception ex)
                         {
                             results.Add("✕ " + Path.GetFileName(file) + ": " + ex.Message);
@@ -348,7 +344,7 @@ namespace BedrockLauncher.Handlers
         /// skin_packs / world_templates (resources/data go to their usual
         /// folders too). Returns one result line per pack found.
         /// </summary>
-        private static List<string> ImportOneFile(string file, string comMojang)
+        private static List<string> ImportOneFile(string file, ToolboxUi.InstallationRef inst)
         {
             var lines = new List<string>();
             string staging = Path.Combine(Path.GetTempPath(),
@@ -384,7 +380,7 @@ namespace BedrockLauncher.Handlers
                             "No manifest.json and no level.dat found; this does not look like a skin pack or world template."));
                     string destName = SanitizeFolderName(Path.GetFileNameWithoutExtension(file));
                     lines.Add(InstallPackFolder(worldRoot,
-                        Path.Combine(comMojang, "world_templates"), destName,
+                        WriteFolder(inst, "world_templates"), destName,
                         destName, L("ワールドテンプレート（manifestなし）",
                                     "world template (no manifest)")));
                     return lines;
@@ -417,6 +413,13 @@ namespace BedrockLauncher.Handlers
                         case "world_template":
                             subFolder = "world_templates";
                             typeLabel = L("ワールドテンプレート", "world template");
+                            if (!File.Exists(Path.Combine(root, "level.dat")))
+                            {
+                                lines.Add("✕ " + pack.DisplayName + ": " + L(
+                                    "level.dat が無いためワールドテンプレートとして取り込めません。",
+                                    "level.dat is missing, so this cannot be imported as a world template."));
+                                continue;
+                            }
                             break;
                         case "resources":
                             subFolder = "resource_packs";
@@ -436,7 +439,7 @@ namespace BedrockLauncher.Handlers
                         Path.GetFileNameWithoutExtension(file) +
                         (roots.Count > 1 ? " - " + pack.DisplayName : string.Empty));
                     lines.Add(InstallPackFolder(root,
-                        Path.Combine(comMojang, subFolder), destName,
+                        WriteFolder(inst, subFolder), destName,
                         pack.DisplayName, typeLabel));
                 }
                 return lines;
@@ -479,6 +482,31 @@ namespace BedrockLauncher.Handlers
                                                 string typeLabel)
         {
             string dest = Path.Combine(targetFolder, destName);
+            // Same UUID already installed under another folder name:
+            // the game then sees duplicate packs and may ignore one.
+            try
+            {
+                var incoming = ReadPack(source);
+                if (!string.IsNullOrEmpty(incoming.Uuid) &&
+                    Directory.Exists(targetFolder))
+                {
+                    foreach (string existingDir in Directory.GetDirectories(targetFolder))
+                    {
+                        if (string.Equals(Path.GetFullPath(existingDir),
+                                Path.GetFullPath(dest),
+                                StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        var existing = ReadPack(existingDir);
+                        if (string.Equals(existing.Uuid, incoming.Uuid,
+                                StringComparison.OrdinalIgnoreCase) &&
+                            !ToolboxUi.Confirm(L(
+                                $"同じUUIDのパックが既にあります（{Path.GetFileName(existingDir)}）。重複したまま取り込みますか？",
+                                $"A pack with the same UUID already exists ({Path.GetFileName(existingDir)}). Import anyway, creating a duplicate?")))
+                            return "－ " + displayName + L("（スキップ）", " (skipped)");
+                    }
+                }
+            }
+            catch { /* duplicate check is best effort */ }
             if (Directory.Exists(dest) && !ToolboxUi.Confirm(L(
                     $"「{destName}」は既にあります。取り込むパックで置き換えますか？",
                     $"\"{destName}\" already exists. Replace it with the imported pack?")))
@@ -545,6 +573,7 @@ namespace BedrockLauncher.Handlers
                     Subtitle = world.Owner.Display + " · " +
                                world.LastWrite.ToString("yyyy-MM-dd HH:mm"),
                     ButtonText = L("編集", "Edit"),
+                    CloseOnButton = true,
                     OnButton = () => Guard(() => OpenWorldPackEditor(world)),
                 }).ToList());
         });
@@ -610,11 +639,11 @@ namespace BedrockLauncher.Handlers
 
         private static void OpenWorldPackEditor(ToolboxUi.WorldRef world)
         {
-            // <com.mojang>/minecraftWorlds/<world>
-            string comMojang = Path.GetDirectoryName(
-                Path.GetDirectoryName(world.Folder));
-            var resourceInstalled = ScanPacks(comMojang, "resource_packs");
-            var behaviorInstalled = ScanPacks(comMojang, "behavior_packs");
+            // The world sits under its account root on GDK while packs live
+            // under Users\Shared, so scan the installation's every root.
+            string packageData = world.Owner?.PackageData;
+            var resourceInstalled = ScanPacks(packageData, "resource_packs");
+            var behaviorInstalled = ScanPacks(packageData, "behavior_packs");
             var resourceRows = LoadWorldPackRows(
                 world.Folder, "world_resource_packs.json", resourceInstalled);
             var behaviorRows = LoadWorldPackRows(
@@ -682,10 +711,16 @@ namespace BedrockLauncher.Handlers
                     var box = new CheckBox
                     {
                         IsChecked = row.JsonEntry != null,
+                        // A pack with no UUID cannot be written to the
+                        // world JSON; a checked-but-unsavable box lied.
+                        IsEnabled = !string.IsNullOrWhiteSpace(row.PackId),
                         Foreground = ToolboxUi.TextBrush,
                         VerticalAlignment = VerticalAlignment.Center,
                         Margin = new Thickness(0, 0, 8, 0),
                     };
+                    if (!box.IsEnabled)
+                        subtitle += L(" · UUIDが無いため有効化できません",
+                                      " · cannot enable: no UUID");
                     row.Box = box;
                     var texts = new StackPanel();
                     texts.Children.Add(ToolboxUi.Label(title2, 14, bold: true));
@@ -722,8 +757,18 @@ namespace BedrockLauncher.Handlers
                 var backups = new List<string>();
                 SaveWorldPackRows(world.Folder, "world_resource_packs.json",
                                   resourceRows, backups);
-                SaveWorldPackRows(world.Folder, "world_behavior_packs.json",
-                                  behaviorRows, backups);
+                try
+                {
+                    SaveWorldPackRows(world.Folder, "world_behavior_packs.json",
+                                      behaviorRows, backups);
+                }
+                catch (Exception ex)
+                {
+                    ToolboxUi.Error(L(
+                        "リソースパック側は保存しましたが、ビヘイビアパック側の保存に失敗しました。",
+                        "Resource packs were saved, but saving behavior packs failed."), ex);
+                    return;
+                }
                 ToolboxUi.Info(L("保存しました。", "Saved.") +
                     (backups.Count > 0
                         ? "\n" + L("退避: ", "Backups: ") + string.Join("\n", backups)
@@ -786,27 +831,41 @@ namespace BedrockLauncher.Handlers
             var candidates = new List<SkinCandidate>();
             foreach (var inst in ToolboxUi.AllInstallations())
             {
-                string comMojang = ResolveComMojang(inst);
-                if (comMojang == null) continue;
                 void Collect(string folder, string label)
                 {
                     if (!Directory.Exists(folder)) return;
-                    foreach (string png in Directory.EnumerateFiles(
-                        folder, "*.png", SearchOption.AllDirectories))
+                    // Skins live at the pack root (skin_packs/<pack>/*.png)
+                    // or directly in custom_skins. Scanning every
+                    // subfolder listed thousands of pack textures as
+                    // "skins" and froze the window.
+                    var dirs = new List<string> { folder };
+                    try { dirs.AddRange(Directory.GetDirectories(folder)); }
+                    catch { /* unreadable: root only */ }
+                    foreach (string dir in dirs)
                     {
-                        string name = Path.GetFileName(png);
-                        if (name.Equals("pack_icon.png", StringComparison.OrdinalIgnoreCase) ||
-                            name.Equals("world_icon.png", StringComparison.OrdinalIgnoreCase))
-                            continue;
-                        candidates.Add(new SkinCandidate
+                        string[] pngs;
+                        try { pngs = Directory.GetFiles(dir, "*.png"); }
+                        catch { continue; }
+                        foreach (string png in pngs)
                         {
-                            Path = png,
-                            Source = inst.Display + " · " + label,
-                        });
+                            string name = Path.GetFileName(png);
+                            if (name.Equals("pack_icon.png", StringComparison.OrdinalIgnoreCase) ||
+                                name.Equals("world_icon.png", StringComparison.OrdinalIgnoreCase))
+                                continue;
+                            candidates.Add(new SkinCandidate
+                            {
+                                Path = png,
+                                Source = inst.Display + " · " + label,
+                            });
+                        }
                     }
                 }
-                Collect(Path.Combine(comMojang, "custom_skins"), "custom_skins");
-                Collect(Path.Combine(comMojang, "skin_packs"), "skin_packs");
+                foreach (string folder in InstallationDataPaths
+                             .ExistingSubfolders(inst.PackageData, "custom_skins"))
+                    Collect(folder, "custom_skins");
+                foreach (string folder in InstallationDataPaths
+                             .ExistingSubfolders(inst.PackageData, "skin_packs"))
+                    Collect(folder, "skin_packs");
             }
 
             var window = ToolboxUi.MakeWindow(L("スキンプレビュー", "Skin preview"), 720, 600);
@@ -846,9 +905,15 @@ namespace BedrockLauncher.Handlers
                       "No skin images found in custom_skins / skin_packs. Use \"Choose a file…\" instead."),
                     13, brush: ToolboxUi.MutedBrush));
             }
+            if (candidates.Count > 500)
+                panel.Children.Add(ToolboxUi.Label(
+                    L($"候補が多いため先頭500件だけ表示しています（全{candidates.Count}件）。",
+                      $"Showing the first 500 of {candidates.Count} candidates."),
+                    12, brush: ToolboxUi.MutedBrush));
             foreach (var candidate in candidates
                 .OrderBy(c => Path.GetFileName(c.Path),
-                         StringComparer.CurrentCultureIgnoreCase))
+                         StringComparer.CurrentCultureIgnoreCase)
+                .Take(500))
             {
                 var captured = candidate;
                 var grid = new Grid { Margin = new Thickness(0, 0, 0, 6) };
@@ -879,7 +944,22 @@ namespace BedrockLauncher.Handlers
 
         private static void ShowSkinPreview(string skinPath) => Guard(() =>
         {
-            var preview = RenderSkinFront(skinPath, scale: 16, out string info);
+            // Scale down for HD skins so the preview bitmap stays a
+            // sane size instead of 4096x8192.
+            int previewScale = 16;
+            try
+            {
+                using (var stream = File.OpenRead(skinPath))
+                {
+                    var decoder = BitmapDecoder.Create(stream,
+                        BitmapCreateOptions.PreservePixelFormat,
+                        BitmapCacheOption.OnLoad);
+                    int s = Math.Max(1, decoder.Frames[0].PixelWidth / 64);
+                    previewScale = Math.Max(1, 16 / s);
+                }
+            }
+            catch { /* RenderSkinFront reports the real error */ }
+            var preview = RenderSkinFront(skinPath, previewScale, out string info);
             var window = ToolboxUi.MakeWindow(
                 L("スキンプレビュー: ", "Skin preview: ") + Path.GetFileName(skinPath),
                 420, 640);
@@ -1054,10 +1134,10 @@ namespace BedrockLauncher.Handlers
 
         private static void DependencyCheck() => Guard(() =>
             PickInstallation("依存関係チェックの対象", "Dependency check target",
-                (inst, comMojang) => Guard(() =>
+                (inst, packageData) => Guard(() =>
                 {
-                    var resource = ScanPacks(comMojang, "resource_packs");
-                    var behavior = ScanPacks(comMojang, "behavior_packs");
+                    var resource = ScanPacks(packageData, "resource_packs");
+                    var behavior = ScanPacks(packageData, "behavior_packs");
                     var all = resource.Concat(behavior).ToList();
                     var lines = new List<(string Title, string Detail, bool Problem)>();
 
@@ -1094,8 +1174,8 @@ namespace BedrockLauncher.Handlers
                                     L("必要なパックUUID: ", "Required pack UUID: ") + depUuid +
                                     (depVersion != null
                                         ? " v" + string.Join(".", depVersion) : "") +
-                                    L("（リソースパックとして入っていない）",
-                                      " (not installed as a resource pack)"),
+                                    L("（リソース／ビヘイビアパックとして入っていない）",
+                                      " (not installed as a resource/behavior pack)"),
                                     true));
                             }
                             else if (depVersion != null && found.Version != null &&
@@ -1144,10 +1224,10 @@ namespace BedrockLauncher.Handlers
                                 lines.Select(l => l.Title + " — " + l.Detail)))));
                     headerButtons.Children.Add(ToolboxUi.MakeButton(
                         L("resource_packs を開く", "Open resource_packs"),
-                        () => ToolboxUi.OpenFolder(Path.Combine(comMojang, "resource_packs"))));
+                        () => OpenOrCreateFolder(WriteFolder(inst, "resource_packs"))));
                     headerButtons.Children.Add(ToolboxUi.MakeButton(
                         L("behavior_packs を開く", "Open behavior_packs"),
-                        () => ToolboxUi.OpenFolder(Path.Combine(comMojang, "behavior_packs"))));
+                        () => OpenOrCreateFolder(WriteFolder(inst, "behavior_packs"))));
                     header.Children.Add(headerButtons);
                     root.Children.Add(header);
 
@@ -1327,7 +1407,11 @@ namespace BedrockLauncher.Handlers
                         (copy[index - 1], copy[index]) = (copy[index], copy[index - 1]);
                         Persist(copy, state);
                     });
-                    up.IsEnabled = index > 0;
+                    // Pinned servers always sort first, so moving across
+                    // the pin boundary would appear to do nothing (the
+                    // row jumps back on refresh). Disable those moves.
+                    up.IsEnabled = index > 0 &&
+                        state.Pins.Contains(ordered[index - 1].Id) == pinned;
                     buttons.Children.Add(up);
                     var down = ToolboxUi.MakeButton("↓", () =>
                     {
@@ -1336,7 +1420,8 @@ namespace BedrockLauncher.Handlers
                         (copy[index + 1], copy[index]) = (copy[index], copy[index + 1]);
                         Persist(copy, state);
                     });
-                    down.IsEnabled = index < ordered.Count - 1;
+                    down.IsEnabled = index < ordered.Count - 1 &&
+                        state.Pins.Contains(ordered[index + 1].Id) == pinned;
                     buttons.Children.Add(down);
                     buttons.Children.Add(ToolboxUi.MakeButton(
                         L("アドレスをコピー", "Copy address"),
@@ -1383,13 +1468,16 @@ namespace BedrockLauncher.Handlers
                 };
                 if (root["lastUp"] is JObject up)
                     foreach (var prop in up.Properties())
-                        state.LastUp[prop.Name] = prop.Value.Value<bool>();
+                    {
+                        try { state.LastUp[prop.Name] = prop.Value.Value<bool>(); }
+                        catch { /* skip malformed entry */ }
+                    }
                 if (root["lastChecked"] is JObject checkedAt)
                     foreach (var prop in checkedAt.Properties())
-                        state.LastChecked[prop.Name] = prop.Value.Value<string>();
+                        state.LastChecked[prop.Name] = prop.Value?.ToString();
                 if (root["lastDetail"] is JObject detail)
                     foreach (var prop in detail.Properties())
-                        state.LastDetail[prop.Name] = prop.Value.Value<string>();
+                        state.LastDetail[prop.Name] = prop.Value?.ToString();
                 return state;
             }
 
@@ -1570,6 +1658,52 @@ namespace BedrockLauncher.Handlers
             root.Children.Add(intervalRow);
 
             var status = ToolboxUi.Label("", 13);
+            var serverLines = new StackPanel();
+            void RefreshServerLines()
+            {
+                serverLines.Children.Clear();
+                ServerWatchState fresh;
+                List<ServerEntry> freshServers;
+                try
+                {
+                    fresh = ServerWatch.Load();
+                    freshServers = ServerListStore.Load();
+                }
+                catch (Exception ex)
+                {
+                    serverLines.Children.Add(ToolboxUi.Label(
+                        L("サーバー一覧を読めません: ", "Could not load servers: ") + ex.Message, 13));
+                    return;
+                }
+                if (freshServers.Count == 0)
+                {
+                    serverLines.Children.Add(ToolboxUi.Label(
+                        L("登録済みサーバーがありません。一般設定のサーバー一覧から追加してください。",
+                          "No servers registered. Add some from the server list in General settings."),
+                        13, brush: ToolboxUi.MutedBrush));
+                    return;
+                }
+                foreach (var server in freshServers)
+                {
+                    string name = string.IsNullOrWhiteSpace(server.Name)
+                        ? server.HostPort : server.Name;
+                    string line;
+                    if (fresh.LastUp.TryGetValue(server.Id, out bool up))
+                    {
+                        line = (up ? "✓ " : "✕ ") + name + " (" + server.HostPort + ")" +
+                               (fresh.LastDetail.TryGetValue(server.Id, out string detail)
+                                   ? " — " + detail : "") +
+                               (fresh.LastChecked.TryGetValue(server.Id, out string at)
+                                   ? " · " + at : "");
+                    }
+                    else
+                    {
+                        line = "? " + name + " (" + server.HostPort + ") — " +
+                               L("未チェック", "not checked yet");
+                    }
+                    serverLines.Children.Add(ToolboxUi.Label(line, 13));
+                }
+            }
             var buttons = new StackPanel { Orientation = Orientation.Horizontal };
             buttons.Children.Add(ToolboxUi.MakeButton(L("設定を保存", "Save settings"), () =>
             {
@@ -1581,6 +1715,16 @@ namespace BedrockLauncher.Handlers
                     ? L($"定期チェックON（{fresh.IntervalMinutes}分ごと）。今すぐ1回チェックしています…",
                         $"Periodic checks ON (every {fresh.IntervalMinutes} min). Running a check now…")
                     : L("定期チェックOFF。", "Periodic checks OFF.");
+                if (fresh.Enabled)
+                {
+                    // ApplySettings already kicked off a check; refresh
+                    // the lines once it has had time to land.
+                    Task.Run(async () =>
+                    {
+                        await Task.Delay(8000);
+                        window.Dispatcher.InvokeAsync(RefreshServerLines);
+                    });
+                }
             }, accent: true));
             buttons.Children.Add(ToolboxUi.MakeButton(L("今すぐチェック", "Check now"), () =>
             {
@@ -1588,41 +1732,20 @@ namespace BedrockLauncher.Handlers
                 Task.Run(async () =>
                 {
                     string summary = await ServerWatch.CheckAllAsync();
-                    window.Dispatcher.InvokeAsync(() => status.Text = summary);
+                    window.Dispatcher.InvokeAsync(() =>
+                    {
+                        status.Text = summary;
+                        RefreshServerLines();
+                    });
                 });
             }));
             root.Children.Add(buttons);
             root.Children.Add(status);
 
-            // Last known state per server.
-            var servers = ServerListStore.Load();
-            if (servers.Count == 0)
-            {
-                root.Children.Add(ToolboxUi.Label(
-                    L("登録済みサーバーがありません。一般設定のサーバー一覧から追加してください。",
-                      "No servers registered. Add some from the server list in General settings."),
-                    13, brush: ToolboxUi.MutedBrush));
-            }
-            foreach (var server in servers)
-            {
-                string name = string.IsNullOrWhiteSpace(server.Name)
-                    ? server.HostPort : server.Name;
-                string line;
-                if (state.LastUp.TryGetValue(server.Id, out bool up))
-                {
-                    line = (up ? "✓ " : "✕ ") + name + " (" + server.HostPort + ")" +
-                           (state.LastDetail.TryGetValue(server.Id, out string detail)
-                               ? " — " + detail : "") +
-                           (state.LastChecked.TryGetValue(server.Id, out string at)
-                               ? " · " + at : "");
-                }
-                else
-                {
-                    line = "? " + name + " (" + server.HostPort + ") — " +
-                           L("未チェック", "not checked yet");
-                }
-                root.Children.Add(ToolboxUi.Label(line, 13));
-            }
+            // Last known state per server (refreshed after each check,
+            // so the list never shows pre-check status as current).
+            root.Children.Add(serverLines);
+            RefreshServerLines();
 
             window.Content = new ScrollViewer
             {

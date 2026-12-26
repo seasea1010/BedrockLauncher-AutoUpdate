@@ -31,6 +31,10 @@ namespace BedrockLauncher.Pages.Play.Installations
         private PackBrowserSettings _settings;
         private string _source = "mcpedl";
         private bool _busy;
+        // A search requested while busy (tab switch / Enter / API-key save
+        // during a download) is queued instead of silently dropped, so
+        // the visible tab and the visible results never disagree.
+        private bool _pendingSearch;
 
         private readonly ObservableCollection<ResultEntry> _results = new();
 
@@ -72,6 +76,14 @@ namespace BedrockLauncher.Pages.Play.Installations
                 ? T($"この起動構成のバージョン（{_gameVersion}）に合わせる",
                     $"Match this installation's version ({_gameVersion})")
                 : T("バージョンに合わせる（不明）", "Match version (unknown)");
+            if (_gameVersion == null)
+            {
+                // Checked-but-ineffective would be a lie: there is no
+                // version to match against.
+                MatchVersionCheck.IsChecked = false;
+                MatchVersionCheck.IsEnabled = false;
+            }
+            MatchVersionCheck.Click += async (s, e) => await SearchAsync();
             ApiKeyLabel.Text = T("CurseForge APIキー:", "CurseForge API key:");
             ApiKeySaveButton.Content = T("保存", "Save");
             ApiKeyGetButton.Content = T("キーを取得", "Get a key");
@@ -110,6 +122,21 @@ namespace BedrockLauncher.Pages.Play.Installations
         {
             ApiKeyPanel.Visibility = _source == "curseforge"
                 ? Visibility.Visible : Visibility.Collapsed;
+            // Show which source is active (green = selected tab) and only
+            // enable the version-match toggle where it does something:
+            // MCPEDL search has no version filter, so a live checkbox
+            // there would be a no-response control.
+            if (TryFindResource("DialogButton_Green") is Style activeStyle &&
+                TryFindResource("DialogButton") is Style inactiveStyle)
+            {
+                McpedlTabButton.Style = _source == "mcpedl" ? activeStyle : inactiveStyle;
+                CurseForgeTabButton.Style = _source == "curseforge" ? activeStyle : inactiveStyle;
+            }
+            MatchVersionCheck.IsEnabled = _source == "curseforge" && _gameVersion != null;
+            MatchVersionCheck.ToolTip = _source == "curseforge"
+                ? null
+                : T("バージョン合わせはCurseForge検索でのみ使えます。",
+                    "Version matching is only available for CurseForge search.");
             HintText.Text = _source == "curseforge"
                 ? T("CurseForge はAPIキー必須です。console.curseforge.com で無料キーを取得して入力してね（キーはWindowsのDPAPIで暗号化してこのPCの data フォルダに保存されます。このPC・このWindowsユーザーでのみ復号できるので、data フォルダを別のPCへ移した場合はキーの再入力が必要です）。キー無しでは検索できません。",
                     "CurseForge requires an API key. Get a free key at console.curseforge.com and enter it (the key is encrypted with Windows DPAPI and stored in this PC's data folder; it can only be decrypted on this PC by this Windows user, so moving the data folder to another PC means re-entering the key). Search is unavailable without a key.")
@@ -117,7 +144,7 @@ namespace BedrockLauncher.Pages.Play.Installations
                     "Uses MCPEDL site search (add-ons / texture packs). Packs without a direct download link open their detail page instead.");
         }
 
-        private void ApiKeySave_Click(object sender, RoutedEventArgs e)
+        private async void ApiKeySave_Click(object sender, RoutedEventArgs e)
         {
             string entered = ApiKeyBox.Password.Trim();
             // Snapshot so a failed save does not leave the in-memory
@@ -142,6 +169,11 @@ namespace BedrockLauncher.Pages.Play.Installations
                     ? T("APIキーを削除しました。", "API key deleted.")
                     : T("APIキーを保存しました（WindowsのDPAPIで暗号化）。",
                         "API key saved (encrypted with Windows DPAPI)."));
+                // Search right away: leaving the old "enter a key" empty
+                // state on screen after a successful save reads as if
+                // the save did nothing. Deleting the key likewise
+                // refreshes into the no-key state.
+                if (_source == "curseforge") await SearchAsync();
             }
             catch (Exception ex)
             {
@@ -173,6 +205,18 @@ namespace BedrockLauncher.Pages.Play.Installations
             BusyBar.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
             BusyBar.IsIndeterminate = busy && progress == null;
             if (progress != null) BusyBar.Value = progress.Value;
+            // Grey out controls that would otherwise swallow clicks
+            // silently while busy. Tab/search stay live: they queue a
+            // fresh search for when the current work finishes.
+            ResultsList.IsEnabled = !busy;
+            ApiKeySaveButton.IsEnabled = !busy;
+        }
+
+        private async Task DrainPendingSearchAsync()
+        {
+            if (!_pendingSearch || _busy) return;
+            _pendingSearch = false;
+            await SearchAsync();
         }
 
         private void ShowError(string message)
@@ -207,7 +251,7 @@ namespace BedrockLauncher.Pages.Play.Installations
 
         private async Task SearchAsync()
         {
-            if (_busy) return;
+            if (_busy) { _pendingSearch = true; return; }
             SetBusy(true);
             try
             {
@@ -262,9 +306,12 @@ namespace BedrockLauncher.Pages.Play.Installations
             }
             catch (Exception ex)
             {
+                // Do not leave a stale "no results" line under the error.
+                if (_results.Count == 0) EmptyText.Visibility = Visibility.Collapsed;
                 ShowError(T("検索に失敗しました: ", "Search failed: ") + ex.Message);
             }
             finally { SetBusy(false); }
+            await DrainPendingSearchAsync();
         }
 
         private ResultEntry ToEntry(PackListing listing)
@@ -277,7 +324,13 @@ namespace BedrockLauncher.Pages.Play.Installations
                 meta.Add(T($"ダウンロード {listing.Downloads:N0}", $"{listing.Downloads:N0} downloads"));
             if (listing.GameVersions.Count > 0)
                 meta.Add(T("対応: ", "Versions: ") + string.Join(", ", listing.GameVersions.Take(6)));
-            if (!string.IsNullOrEmpty(listing.Summary)) meta.Add(listing.Summary);
+            if (listing.Updated.HasValue)
+                meta.Add(T("更新: ", "Updated: ") +
+                         listing.Updated.Value.ToLocalTime().ToString("yyyy/MM/dd"));
+            if (!string.IsNullOrEmpty(listing.Summary))
+                meta.Add(listing.Summary.Length > 160
+                    ? listing.Summary.Substring(0, 160) + "…"
+                    : listing.Summary);
 
             var entry = new ResultEntry
             {
@@ -379,7 +432,12 @@ namespace BedrockLauncher.Pages.Play.Installations
                         await McpedlClient.GetDetailAsync(listing.PageUrl);
                     if (versions.Count > 0) listing.GameVersions = versions;
                     if (!string.IsNullOrEmpty(author)) listing.Author = author;
-                    file = files.FirstOrDefault();
+                    // Prefer an actual pack file over a world/zip link
+                    // that merely happens to appear first on the page.
+                    file = files.FirstOrDefault(f =>
+                               f.FileName.EndsWith(".mcaddon", StringComparison.OrdinalIgnoreCase) ||
+                               f.FileName.EndsWith(".mcpack", StringComparison.OrdinalIgnoreCase))
+                           ?? files.FirstOrDefault();
                     if (file == null)
                     {
                         ShowError(T(
@@ -413,12 +471,14 @@ namespace BedrockLauncher.Pages.Play.Installations
                     return;
                 }
 
-                SetStatus(T($"ダウンロード中: {file.FileName}", $"Downloading: {file.FileName}"));
+                string displayName = string.IsNullOrWhiteSpace(file.FileName)
+                    ? listing.Name : file.FileName;
+                SetStatus(T($"ダウンロード中: {displayName}", $"Downloading: {displayName}"));
                 var progress = new Progress<double>(p =>
                 {
                     SetBusy(true, p);
-                    SetStatus(T($"ダウンロード中: {file.FileName} ({p:P0})",
-                        $"Downloading: {file.FileName} ({p:P0})"));
+                    SetStatus(T($"ダウンロード中: {displayName} ({p:P0})",
+                        $"Downloading: {displayName} ({p:P0})"));
                 });
                 string tempFile = await PackHttp.DownloadToTempAsync(
                     file.DownloadUrl, file.FileName, file.Size, file.Sha1, progress);
@@ -438,6 +498,7 @@ namespace BedrockLauncher.Pages.Play.Installations
                 ShowError(T("ダウンロードに失敗しました: ", "Download failed: ") + ex.Message);
             }
             finally { SetBusy(false); }
+            await DrainPendingSearchAsync();
         }
     }
 }

@@ -57,6 +57,13 @@ namespace BedrockLauncher.Handlers
 
         public static void Enqueue(Item item)
         {
+            if (item == null) return;
+            // NaN/huge durations used to throw inside ShowItem and
+            // strand the rest of the queue with no retry running.
+            if (double.IsNaN(item.Seconds) ||
+                double.IsInfinity(item.Seconds))
+                item.Seconds = 5;
+            item.Seconds = Math.Min(30, Math.Max(2, item.Seconds));
             try
             {
                 var app = Application.Current;
@@ -166,12 +173,22 @@ namespace BedrockLauncher.Handlers
                 }
                 var item = Queue.Dequeue();
                 _showing = true;
-                ShowItem(host, item);
+                try
+                {
+                    ShowItem(host, item);
+                }
+                catch
+                {
+                    // Never leave a half-built toast stuck on screen.
+                    host.Children.Clear();
+                    throw;
+                }
             }
             catch (Exception ex)
             {
                 Trace.WriteLine("InAppToast pump failed: " + ex.Message);
                 _showing = false;
+                if (Queue.Count > 0) StartRetry();
             }
         }
 
@@ -189,6 +206,11 @@ namespace BedrockLauncher.Handlers
                 CornerRadius = new CornerRadius(2),
                 Padding = new Thickness(10, 8, 14, 10),
                 Width = 340,
+                MaxHeight = 220,
+                // A toast with no click action must not swallow clicks
+                // meant for the UI underneath (play/cancel buttons in
+                // the bottom-right corner); it dismisses itself.
+                IsHitTestVisible = item.OnClick != null,
                 Cursor = item.OnClick != null
                     ? System.Windows.Input.Cursors.Hand
                     : System.Windows.Input.Cursors.Arrow,
@@ -230,7 +252,9 @@ namespace BedrockLauncher.Handlers
                 Foreground = item.GoldTitle ? Brushes.Gold : Brushes.White,
                 FontWeight = FontWeights.Bold,
                 FontSize = 14,
-                TextWrapping = TextWrapping.Wrap
+                TextWrapping = TextWrapping.Wrap,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxHeight = 44
             });
             if (!string.IsNullOrEmpty(item.Body))
             {
@@ -240,6 +264,8 @@ namespace BedrockLauncher.Handlers
                     Foreground = Brushes.WhiteSmoke,
                     FontSize = 13,
                     TextWrapping = TextWrapping.Wrap,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    MaxHeight = 150,
                     Margin = new Thickness(0, 2, 0, 0)
                 });
             }
@@ -248,45 +274,59 @@ namespace BedrockLauncher.Handlers
             border.Child = grid;
             host.Children.Add(border);
 
-            // Slide in from the right edge of the window.
-            var slide = new DoubleAnimation(360, 0,
-                new Duration(TimeSpan.FromMilliseconds(280)))
+            bool animationsDisabled = false;
+            try
             {
-                EasingFunction = new QuadraticEase
+                animationsDisabled = Properties.LauncherSettings
+                    .Default.DisableAnimations;
+            }
+            catch { /* default to animated */ }
+            if (animationsDisabled)
+            {
+                ((TranslateTransform)border.RenderTransform).X = 0;
+            }
+            else
+            {
+                // Slide in from the right edge of the window.
+                var slide = new DoubleAnimation(360, 0,
+                    new Duration(TimeSpan.FromMilliseconds(280)))
                 {
-                    EasingMode = EasingMode.EaseOut
-                }
-            };
-            ((TranslateTransform)border.RenderTransform)
-                .BeginAnimation(TranslateTransform.XProperty, slide);
+                    EasingFunction = new QuadraticEase
+                    {
+                        EasingMode = EasingMode.EaseOut
+                    }
+                };
+                ((TranslateTransform)border.RenderTransform)
+                    .BeginAnimation(TranslateTransform.XProperty, slide);
+            }
 
             bool closed = false;
+            bool finished = false;
             var timer = new DispatcherTimer
             {
                 Interval = TimeSpan.FromSeconds(
                     Math.Max(2, item.Seconds))
             };
+            void Finish()
+            {
+                if (finished) return;
+                finished = true;
+                try { host.Children.Remove(border); }
+                catch { /* host already gone */ }
+                _showing = false;
+                try { item.OnClosed?.Invoke(); }
+                catch (Exception ex)
+                {
+                    Trace.WriteLine(
+                        "InAppToast onClosed failed: " + ex.Message);
+                }
+                Pump();
+            }
             void Close(bool clicked)
             {
                 if (closed) return;
                 closed = true;
                 timer.Stop();
-                var fade = new DoubleAnimation(1, 0,
-                    new Duration(TimeSpan.FromMilliseconds(200)));
-                fade.Completed += (s, e) =>
-                {
-                    try { host.Children.Remove(border); }
-                    catch { /* host already gone */ }
-                    _showing = false;
-                    try { item.OnClosed?.Invoke(); }
-                    catch (Exception ex)
-                    {
-                        Trace.WriteLine(
-                            "InAppToast onClosed failed: " + ex.Message);
-                    }
-                    Pump();
-                };
-                border.BeginAnimation(UIElement.OpacityProperty, fade);
                 if (clicked && item.OnClick != null)
                 {
                     try { item.OnClick(); }
@@ -296,9 +336,56 @@ namespace BedrockLauncher.Handlers
                             "InAppToast click failed: " + ex.Message);
                     }
                 }
+                if (animationsDisabled || !border.IsLoaded)
+                {
+                    Finish();
+                    return;
+                }
+                var fade = new DoubleAnimation(1, 0,
+                    new Duration(TimeSpan.FromMilliseconds(200)));
+                fade.Completed += (s, e) => Finish();
+                border.BeginAnimation(UIElement.OpacityProperty, fade);
+                // If the window closes mid-fade the animation clock
+                // may never complete; without this fallback _showing
+                // stayed true and every later toast was stranded.
+                var fallback = new DispatcherTimer
+                {
+                    Interval = TimeSpan.FromMilliseconds(400)
+                };
+                fallback.Tick += (s, e) =>
+                {
+                    fallback.Stop();
+                    Finish();
+                };
+                fallback.Start();
             }
-            timer.Tick += (s, e) => Close(false);
+            timer.Tick += (s, e) =>
+            {
+                // Do not expire unseen: if the user alt-tabbed or
+                // minimized right after the toast appeared, wait until
+                // the window is in front again (same deferral rule as
+                // before showing). A closed host finishes at once.
+                var hostWindow = Window.GetWindow(host);
+                if (hostWindow == null || !hostWindow.IsVisible)
+                {
+                    Close(false);
+                    return;
+                }
+                if (!CanShow(hostWindow))
+                {
+                    timer.Interval = TimeSpan.FromSeconds(1);
+                    timer.Start();
+                    return;
+                }
+                Close(false);
+            };
             border.MouseLeftButtonDown += (s, e) => Close(true);
+            // Right-click dismisses without running the action.
+            border.MouseRightButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                Close(false);
+            };
             timer.Start();
         }
     }

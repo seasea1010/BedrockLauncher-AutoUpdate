@@ -102,6 +102,11 @@ namespace BedrockLauncher.Pages.Toolbox
             var root = new StackPanel { Margin = new Thickness(16) };
             var status = ToolboxUi.Label(L("処理中…", "Working…"));
             root.Children.Add(status);
+            root.Children.Add(ToolboxUi.Label(
+                L("この窓を閉じても処理は続き、終わったら結果を表示します。",
+                  "Closing this window does not stop the work; the result is shown when it finishes."),
+                12, brush: ToolboxUi.MutedBrush));
+            ToolboxUi.SuppressEscClose(window);
             root.Children.Add(new ProgressBar { IsIndeterminate = true, Height = 18 });
             window.Content = root;
             window.Show();
@@ -138,8 +143,12 @@ namespace BedrockLauncher.Pages.Toolbox
             var all = ToolboxUi.AllInstallations();
             if (currentProfileOnly)
             {
-                string uuid = Properties.LauncherSettings.Default.CurrentProfileUUID;
-                all = all.Where(x => x.Profile?.UUID == uuid).ToList();
+                string uuid = MainDataModel.Default.Config?.CurrentProfile?.UUID
+                    ?? Properties.LauncherSettings.Default.CurrentProfileUUID;
+                var filtered = all.Where(x => x.Profile?.UUID == uuid).ToList();
+                // A stale saved UUID must not present as "no installations"
+                // when installations clearly exist.
+                if (filtered.Count > 0) all = filtered;
             }
             if (all.Count == 0)
             {
@@ -154,7 +163,8 @@ namespace BedrockLauncher.Pages.Toolbox
                     Title = x.Installation.DisplayName_Full,
                     Subtitle = x.Display + "\n" + x.Folder,
                     ButtonText = L("選択", "Select"),
-                    OnButton = () => { window?.Close(); onPicked(x); },
+                    CloseOnButton = true,
+                    OnButton = () => onPicked(x),
                 }).ToList());
         }
 
@@ -262,10 +272,11 @@ namespace BedrockLauncher.Pages.Toolbox
                     status(L("データをコピー中…", "Copying data…"));
                     try
                     {
-                        if (Directory.Exists(source.Folder))
-                            ToolboxUi.CopyDirectory(source.Folder, destFolder);
-                        else
-                            Directory.CreateDirectory(destFolder);
+                        if (!Directory.Exists(source.Folder))
+                            throw new DirectoryNotFoundException(
+                                L("複製元のフォルダーが見つかりません: ",
+                                  "Source folder not found: ") + source.Folder);
+                        ToolboxUi.CopyDirectory(source.Folder, destFolder);
                         Application.Current.Dispatcher.Invoke(() =>
                             MainDataModel.Default.Config.Installation_Add(clone));
                     }
@@ -305,8 +316,16 @@ namespace BedrockLauncher.Pages.Toolbox
                 }
                 RunWithProgress(title, status =>
                 {
+                    if (!Directory.Exists(source.Folder) ||
+                        !Directory.EnumerateFileSystemEntries(source.Folder).Any())
+                        throw new InvalidOperationException(
+                            L("起動構成のフォルダーが空か見つからないため、書き出せません: ",
+                              "The installation folder is empty or missing, nothing to export: ")
+                            + source.Folder);
                     status(L("zipに書き出し中…", "Writing zip…"));
-                    string temp = target + ".tmp";
+                    // Unique temp name: a fixed ".tmp" truncated any user
+                    // file that happened to share that name.
+                    string temp = target + ".tmp-" + Guid.NewGuid().ToString("N");
                     int skipped;
                     try
                     {
@@ -326,8 +345,8 @@ namespace BedrockLauncher.Pages.Toolbox
                             skipped = ToolboxUi.AddDirectoryToZip(zip, source.Folder, string.Empty,
                                 rel => rel.Equals(ExportMetadataEntry, StringComparison.OrdinalIgnoreCase));
                         }
-                        if (File.Exists(target)) File.Delete(target);
-                        File.Move(temp, target);
+                        if (File.Exists(target)) File.Replace(temp, target, null);
+                        else File.Move(temp, target);
                     }
                     finally
                     {
@@ -380,6 +399,9 @@ namespace BedrockLauncher.Pages.Toolbox
                 return;
             }
 
+            if (string.IsNullOrWhiteSpace(displayName))
+                displayName = Path.GetFileNameWithoutExtension(zipPath);
+            displayName = displayName.Trim();
             if (displayName.Length > 100) displayName = displayName.Substring(0, 100);
             string newName = UniqueInstallationName(displayName);
             if (!ToolboxUi.Confirm(string.Format(
@@ -397,7 +419,8 @@ namespace BedrockLauncher.Pages.Toolbox
                     IconPath = Constants.INSTALLATIONS_FALLBACK_ICONPATH,
                     VersionUUID = versionUUID ?? Constants.LATEST_RELEASE_UUID,
                 };
-                if (Enum.TryParse(versioningMode, out Enums.VersioningMode mode))
+                if (Enum.TryParse(versioningMode, out Enums.VersioningMode mode) &&
+                    Enum.IsDefined(typeof(Enums.VersioningMode), mode))
                     installation.VersioningMode = mode;
                 string destFolder = MainDataModel.Default.FilePaths.GetInstallationPath(
                     Properties.LauncherSettings.Default.CurrentProfileUUID, installation.DirectoryName);
@@ -408,8 +431,31 @@ namespace BedrockLauncher.Pages.Toolbox
                 int count;
                 try
                 {
+                    // A zip whose entries all sit under one top folder
+                    // (re-zipped by hand) would otherwise import with an
+                    // extra nesting level and look empty to the game.
+                    string stripPrefix = null;
+                    using (var zip = ZipFile.OpenRead(zipPath))
+                    {
+                        var names = zip.Entries
+                            .Select(e => e.FullName.Replace('\\', '/'))
+                            .Where(n => n.Length > 0 &&
+                                !n.Equals(ExportMetadataEntry, StringComparison.OrdinalIgnoreCase))
+                            .ToList();
+                        var roots = names
+                            .Select(n => n.Split('/')[0])
+                            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                        if (names.Count > 0 && roots.Count == 1 &&
+                            names.All(n => n.Contains("/")))
+                            stripPrefix = roots[0] + "/";
+                    }
                     count = ToolboxUi.ExtractZipSafely(zipPath, destFolder,
-                        entryName => entryName.Equals(ExportMetadataEntry, StringComparison.OrdinalIgnoreCase));
+                        entryName => entryName.Equals(ExportMetadataEntry, StringComparison.OrdinalIgnoreCase),
+                        stripPrefix);
+                    if (count == 0)
+                        throw new InvalidOperationException(
+                            L("zipの中にファイルがありませんでした。",
+                              "The zip contained no files."));
                 }
                 catch
                 {
@@ -448,6 +494,19 @@ namespace BedrockLauncher.Pages.Toolbox
                     Path = dir,
                     Size = ToolboxUi.DirectorySize(dir),
                     LastWrite = Directory.GetLastWriteTime(dir),
+                });
+            }
+            // Files directly in versions/ count toward the total too;
+            // ignoring them made the header total disagree with disk.
+            foreach (string file in Directory.EnumerateFiles(root))
+            {
+                var info = new FileInfo(file);
+                result.Add(new VersionFolder
+                {
+                    Name = info.Name,
+                    Path = file,
+                    Size = info.Length,
+                    LastWrite = info.LastWriteTime,
                 });
             }
             return result;
@@ -523,7 +582,10 @@ namespace BedrockLauncher.Pages.Toolbox
                                           "Permanently delete \"{0}\" ({1})?\nThis cannot be undone."),
                                         f.Name, ToolboxUi.FormatSize(f.Size)), title))
                                     return;
-                                Directory.Delete(target, true);
+                                if (Directory.Exists(target))
+                                    Directory.Delete(target, true);
+                                else
+                                    File.Delete(target);
                                 folders.Remove(f);
                                 ToolboxUi.Info(string.Format(L("「{0}」を削除しました。", "Deleted \"{0}\"."), f.Name), title);
                             },
@@ -548,7 +610,7 @@ namespace BedrockLauncher.Pages.Toolbox
             RunWithProgress(title, status =>
             {
                 int total = 0, skipped = 0;
-                string temp = target + ".tmp";
+                string temp = target + ".tmp-" + Guid.NewGuid().ToString("N");
                 try
                 {
                     using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write))
@@ -567,7 +629,12 @@ namespace BedrockLauncher.Pages.Toolbox
                                 for (int i = 2; !usedPrefixes.Add(unique); i++)
                                     unique = prefix + " (" + i + ")";
                                 int before = zip.Entries.Count;
-                                skipped += ToolboxUi.AddDirectoryToZip(zip, shots, unique + "/");
+                                // Images only: the count was reported as
+                                // "screenshots" while every stray file in
+                                // the folder was zipped and counted.
+                                skipped += ToolboxUi.AddDirectoryToZip(zip, shots, unique + "/",
+                                    rel => !new[] { ".png", ".jpg", ".jpeg" }.Contains(
+                                        Path.GetExtension(rel).ToLowerInvariant()));
                                 total += zip.Entries.Count - before;
                             }
                         }
@@ -578,8 +645,8 @@ namespace BedrockLauncher.Pages.Toolbox
                         return L("スクリーンショットが見つかりませんでした。ゲーム内で撮影すると Screenshots フォルダーに保存されます。",
                                  "No screenshots found. Take some in-game first; they land in the Screenshots folder.");
                     }
-                    if (File.Exists(target)) File.Delete(target);
-                    File.Move(temp, target);
+                    if (File.Exists(target)) File.Replace(temp, target, null);
+                    else File.Move(temp, target);
                 }
                 finally
                 {
@@ -621,7 +688,9 @@ namespace BedrockLauncher.Pages.Toolbox
                                 {
                                     var json = JObject.Parse(File.ReadAllText(manifest));
                                     string name = json["header"]?.Value<string>("name");
-                                    if (!string.IsNullOrEmpty(name)) packName = name;
+                                    if (!string.IsNullOrWhiteSpace(name) &&
+                                        !(name.Contains(".") && !name.Contains(" ")))
+                                        packName = name;
                                 }
                             }
                             catch { /* keep folder name */ }

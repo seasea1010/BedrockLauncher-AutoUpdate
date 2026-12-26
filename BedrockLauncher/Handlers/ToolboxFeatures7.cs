@@ -261,12 +261,17 @@ namespace BedrockLauncher.Handlers
                   "Recent events, newest first: new Minecraft versions, servers coming back, crashes, launcher updates, and tools on this page."),
                 () =>
                 {
-                    var rows = LoadNotices(interactive: true)
+                    // interactive:false - a modal dialog while the list
+                    // is being generated blocks the window oddly; the
+                    // corrupt-history case reports via toast instead.
+                    var rows = LoadNotices(interactive: false)
+                        .Where(n => !string.IsNullOrWhiteSpace(n.Text))
                         .Select(n => new ToolboxUi.Row
                         {
                             Title = n.Text ?? "",
                             Subtitle = n.Time,
                         }).ToList();
+                    if (rows.Count == 0) return rows;
                     rows.Add(new ToolboxUi.Row
                     {
                         Title = L("履歴を消す", "Clear history"),
@@ -330,9 +335,17 @@ namespace BedrockLauncher.Handlers
                     return;
                 }
                 window.Close();
-                Notify(L("クイック起動: ", "Quick launch: ") + r.Display);
-                MainDataModel.Default.Play(r.Profile, r.Installation,
-                    Properties.LauncherSettings.Default.KeepLauncherOpen, LaunchEditor: false);
+                try
+                {
+                    MainDataModel.Default.Play(r.Profile, r.Installation,
+                        Properties.LauncherSettings.Default.KeepLauncherOpen, LaunchEditor: false);
+                    Notify(L("クイック起動: ", "Quick launch: ") + r.Display);
+                }
+                catch (Exception ex)
+                {
+                    ToolboxUi.Error(L("プレイを開始できませんでした。",
+                                      "Could not start playing."), ex);
+                }
             }
 
             for (int i = 0; i < recent.Count; i++)
@@ -407,7 +420,7 @@ namespace BedrockLauncher.Handlers
             catch (Exception ex)
             {
                 Trace.WriteLine("LoadTags failed: " + ex.Message);
-                return new Dictionary<string, List<string>>();
+                return null; // caller tells the user tag search is off
             }
         }
 
@@ -419,16 +432,23 @@ namespace BedrockLauncher.Handlers
             if (term == null) return;
             term = term.Trim();
             var tags = LoadTags();
+            bool tagsFailed = tags == null;
+            tags ??= new Dictionary<string, List<string>>();
             var hits = ToolboxUi.AllInstallations().Where(r =>
             {
                 if (term.Length == 0) return true;
-                string hay = r.Display + " " + (r.Installation.VersionName ?? "") + " " +
+                string hay = r.Display + " " + (r.Profile?.Name ?? "") + " " +
+                             (r.Installation.VersionName ?? "") + " " +
                              string.Join(" ", tags.TryGetValue(r.Installation.InstallationUUID ?? "", out var t)
                                  ? t : new List<string>());
                 return hay.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0;
             }).OrderBy(r => r.Display).ToList();
             ToolboxUi.ShowList(L("検索結果", "Results"),
-                L($"「{term}」の検索結果: {hits.Count} 件", $"{hits.Count} result(s) for \"{term}\""),
+                L($"「{term}」の検索結果: {hits.Count} 件", $"{hits.Count} result(s) for \"{term}\"") +
+                (tagsFailed
+                    ? L("（タグの読み込みに失敗したため、タグ検索は効いていません）",
+                        " (tags could not be loaded, so tag search is inactive)")
+                    : ""),
                 () => hits.Select(r => new ToolboxUi.Row
                 {
                     Title = r.Display,
@@ -508,6 +528,14 @@ namespace BedrockLauncher.Handlers
                 L("ボタンでその値をコピーします。", "Each button copies that value."),
                 () =>
                 {
+                    // Re-read live values on every refresh instead of
+                    // showing the snapshot from when the window opened.
+                    items[9] = (items[9].ja, items[9].en,
+                        Properties.LauncherSettings.Default.PortableMode ? "ON" : "OFF");
+                    items[10] = (items[10].ja, items[10].en,
+                        Properties.LauncherSettings.Default.AutoUpdate ? "ON" : "OFF");
+                    items[11] = (items[11].ja, items[11].en,
+                        Properties.LauncherSettings.Default.AutoBackupBeforePlay ? "ON" : "OFF");
                     var rows = items.Select(i => new ToolboxUi.Row
                     {
                         Title = L(i.ja, i.en),
@@ -564,11 +592,33 @@ namespace BedrockLauncher.Handlers
                         foreach (string pack in packs)
                         {
                             string name = Path.GetFileName(pack);
-                            if (name.IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                            // Also match the manifest display name, or packs
+                            // whose folder differs from their name are
+                            // unfindable by the name users see in game.
+                            string manifestName = null;
+                            try
+                            {
+                                string manifest = Path.Combine(pack, "manifest.json");
+                                if (File.Exists(manifest))
+                                {
+                                    var header = JObject.Parse(File.ReadAllText(manifest))["header"] as JObject;
+                                    manifestName = (string)header?["name"];
+                                    if (manifestName != null && manifestName.StartsWith("pack."))
+                                        manifestName = null;
+                                }
+                            }
+                            catch { /* folder name still searchable */ }
+                            bool hit = name.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                       (manifestName != null &&
+                                        manifestName.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0);
+                            if (!hit) continue;
                             var captured = pack;
                             rows.Add(new ToolboxUi.Row
                             {
-                                Title = L("パック: ", "Pack: ") + name,
+                                Title = L("パック: ", "Pack: ") +
+                                        (manifestName ?? name) +
+                                        (manifestName != null && manifestName != name
+                                            ? " (" + name + ")" : ""),
                                 Subtitle = owner.Display + " / " + sub + "\n" + pack,
                                 ButtonText = L("開く", "Open"),
                                 OnButton = () => ToolboxUi.OpenFolder(captured),
@@ -578,7 +628,7 @@ namespace BedrockLauncher.Handlers
                     string shots = Path.Combine(comMojang, "Screenshots");
                     if (!Directory.Exists(shots)) continue;
                     string[] files;
-                    try { files = Directory.GetFiles(shots); } catch { continue; }
+                    try { files = Directory.GetFiles(shots, "*", SearchOption.AllDirectories); } catch { continue; }
                     foreach (string file in files)
                     {
                         string name = Path.GetFileName(file);
@@ -588,7 +638,7 @@ namespace BedrockLauncher.Handlers
                         {
                             Title = L("スクショ: ", "Screenshot: ") + name,
                             Subtitle = owner.Display + "\n" + file,
-                            ButtonText = L("開く", "Open"),
+                            ButtonText = L("画像を開く", "Open image"),
                             OnButton = () =>
                             {
                                 try
@@ -605,8 +655,15 @@ namespace BedrockLauncher.Handlers
                 }
             }
 
+            // Same world/pack can appear via several data roots.
+            rows = rows.GroupBy(r => r.Subtitle).Select(g => g.First()).ToList();
+            int totalHits = rows.Count;
+            if (rows.Count > 300) rows = rows.Take(300).ToList();
             ToolboxUi.ShowList(L("横断検索の結果", "Search results"),
-                L($"「{term}」: {rows.Count} 件", $"{rows.Count} result(s) for \"{term}\""),
+                L($"「{term}」: {totalHits} 件", $"{totalHits} result(s) for \"{term}\"") +
+                (totalHits > 300
+                    ? L("（先頭300件だけ表示）", " (showing first 300)")
+                    : ""),
                 () => rows,
                 "一致するものがありませんでした。", "Nothing matched.");
         }
@@ -664,12 +721,17 @@ namespace BedrockLauncher.Handlers
             string auto = Path.Combine(fp.CurrentLocation, "backups", "auto");
             if (Directory.Exists(auto))
             {
+                // Real names: <prefix>-yyyyMMdd-HHmmss-fff-<6hex>.zip.
+                // Grouping by "before the last dash" put the timestamp in
+                // the key, so every file was its own group and nothing
+                // was ever beyond generations.
                 var groups = Directory.GetFiles(auto, "*.zip")
                     .GroupBy(f =>
                     {
                         string name = Path.GetFileNameWithoutExtension(f);
-                        int cut = name.LastIndexOf('-');
-                        return cut > 0 ? name.Substring(0, cut) : name;
+                        var m = System.Text.RegularExpressions.Regex.Match(
+                            name, @"^(.*)-\d{8}-\d{6}-\d{3}-[0-9a-fA-F]{6}$");
+                        return m.Success ? m.Groups[1].Value : name;
                     });
                 foreach (var group in groups)
                     foreach (string f in group.OrderByDescending(File.GetLastWriteTime).Skip(keep))
@@ -678,14 +740,57 @@ namespace BedrockLauncher.Handlers
 
             string versions = fp.VersionsFolder;
             if (Directory.Exists(versions))
+            {
+                // Quarantined packages are files named
+                // <package>.rejected-yyyyMMdd-HHmmss inside version folders.
+                try
+                {
+                    foreach (string f in Directory.EnumerateFiles(
+                                 versions, "*.rejected-*", SearchOption.AllDirectories))
+                        AddFile(L("配置拒否で隔離されたパッケージ",
+                                  "Quarantined rejected package"), f);
+                }
+                catch { /* unreadable subtree */ }
                 foreach (string d in Directory.GetDirectories(versions, ".rejected-*"))
                     AddDir(L("配置拒否で隔離されたパッケージ", "Quarantined rejected package"), d);
+            }
 
-            string iconCache = Path.Combine(fp.ExecutableDataDirectory, "icon_cache");
+            // The real cache lives under CurrentLocation (same path
+            // ToolboxFeatures3 clears and BLInstallation reads from);
+            // ExecutableDataDirectory only coincides in portable mode.
+            string iconCache = fp.GetCacheFolderPath();
             if (Directory.Exists(iconCache))
+            {
+                // Never offer icons an installation still references.
+                // IconPath is a bare file name inside the cache folder
+                // for custom icons (see BLInstallation.IconPath_Full).
+                var referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                try
+                {
+                    foreach (var r in ToolboxUi.AllInstallations())
+                        if (r.Installation.IsCustomIcon &&
+                            !string.IsNullOrEmpty(r.Installation.IconPath))
+                        {
+                            try
+                            {
+                                referenced.Add(Path.GetFullPath(
+                                    Path.Combine(iconCache, r.Installation.IconPath)));
+                            }
+                            catch { }
+                        }
+                }
+                catch { /* if unknown, age rule alone decides */ }
                 foreach (string f in Directory.GetFiles(iconCache))
-                    if (File.GetLastWriteTime(f) < DateTime.Now.AddDays(-90))
-                        AddFile(L("古いアイコンキャッシュ", "Old icon cache"), f);
+                {
+                    if (File.GetLastWriteTime(f) >= DateTime.Now.AddDays(-90)) continue;
+                    try
+                    {
+                        if (referenced.Contains(Path.GetFullPath(f))) continue;
+                    }
+                    catch { }
+                    AddFile(L("古いアイコンキャッシュ", "Old icon cache"), f);
+                }
+            }
 
             return items.OrderByDescending(i => i.Size).ToList();
         }
@@ -783,7 +888,7 @@ namespace BedrockLauncher.Handlers
                 ("バージョン一覧・削除", "Versions list / removal", "設定 → バージョン", "Settings → Versions", "version バージョン 削除"),
                 ("診断情報コピー・キャッシュクリア", "Diagnostics copy / clear cache", "設定 → 情報 → ツール", "Settings → About → Tools", "diagnostic cache 診断"),
                 ("ツールボックス", "Toolbox", "Ctrl+T", "Ctrl+T", "toolbox ツール 便利"),
-                ("EasterEgg一覧", "EasterEgg list", "Ctrl+Shift+E", "Ctrl+Shift+E", "easteregg 88"),
+                ("EasterEgg一覧", "EasterEgg list", "Ctrl+Shift+E", "Ctrl+Shift+E", "easteregg イースターエッグ"),
                 ("起動構成の作成・編集", "Create / edit installation", "プレイ画面の＋、または右クリック", "Play page + button, or right-click", "installation 起動構成 作成"),
                 ("ワールド・パック管理", "Worlds / packs", "起動構成を右クリック", "Right-click an installation", "world pack ワールド パック"),
             };
@@ -810,6 +915,15 @@ namespace BedrockLauncher.Handlers
 
         private static void SetupWizard()
         {
+            ToolboxUi.ShowList(L("セットアップ診断", "Setup check"),
+                L("上から順に確認しました。✗ の項目に直し方を書いてあります。再読み込みで再診断します。",
+                  "Checked top to bottom. Fixes are written under each ✗. Refresh re-runs the check."),
+                BuildSetupRows);
+            Notify(L("セットアップ診断を実行", "Ran the setup check"));
+        }
+
+        private static List<ToolboxUi.Row> BuildSetupRows()
+        {
             var fp = MainDataModel.Default.FilePaths;
             var rows = new List<ToolboxUi.Row>();
             void Add(bool ok, string titleJa, string titleEn, string detail, string fixJa = null, string fixEn = null)
@@ -818,6 +932,14 @@ namespace BedrockLauncher.Handlers
                 {
                     Title = (ok ? "✓ " : "✗ ") + L(titleJa, titleEn),
                     Subtitle = detail + (ok || fixJa == null ? "" : "\n→ " + L(fixJa, fixEn)),
+                });
+            }
+            void AddNeutral(string titleJa, string titleEn, string detail)
+            {
+                rows.Add(new ToolboxUi.Row
+                {
+                    Title = "○ " + L(titleJa, titleEn),
+                    Subtitle = detail,
                 });
             }
 
@@ -883,17 +1005,13 @@ namespace BedrockLauncher.Handlers
                 "壊れている場合は data フォルダーの settings.json を退避して再起動してください。",
                 "If corrupt, move settings.json aside and restart.");
 
-            Add(Properties.LauncherSettings.Default.AutoUpdate,
-                "自動更新（任意）", "Auto update (optional)",
-                Properties.LauncherSettings.Default.AutoUpdate ? "ON" : "OFF",
-                "設定 → 情報でONにできます（既定ON）。",
-                "Turn it on in Settings → About (on by default).");
+            // Optional setting: OFF is a choice, not a failure (✗).
+            AddNeutral("自動更新（任意）", "Auto update (optional)",
+                (Properties.LauncherSettings.Default.AutoUpdate ? "ON" : "OFF") +
+                L("（設定 → 情報で変更できます）",
+                  " (change it in Settings → About)"));
 
-            ToolboxUi.ShowList(L("セットアップ診断", "Setup check"),
-                L("上から順に確認しました。✗ の項目に直し方を書いてあります。",
-                  "Checked top to bottom. Fixes are written under each ✗."),
-                () => rows);
-            Notify(L("セットアップ診断を実行", "Ran the setup check"));
+            return rows;
         }
 
         // ---------- 9 & 10. bulk backup / recovery kit ----------
@@ -904,22 +1022,25 @@ namespace BedrockLauncher.Handlers
             var window = ToolboxUi.MakeWindow(title, 520, 220);
             window.ResizeMode = ResizeMode.NoResize;
             var root = new StackPanel { Margin = new Thickness(16) };
-            var status = ToolboxUi.Label(L("作成中…", "Creating…"));
+            var status = ToolboxUi.Label(L("作成中…（この窓を閉じても処理は続きます）",
+                                           "Creating… (closing this window does not stop it)"));
             root.Children.Add(status);
+            ToolboxUi.SuppressEscClose(window);
             root.Children.Add(new ProgressBar { IsIndeterminate = true, Height = 18 });
             window.Content = root;
             window.Show();
-            string tmp = destination + ".tmp";
+            string tmp = destination + ".tmp-" + Guid.NewGuid().ToString("N");
             try
             {
                 int skipped = await Task.Run(() =>
                 {
-                    if (File.Exists(tmp)) File.Delete(tmp);
                     int s;
                     using (var zip = ZipFile.Open(tmp, ZipArchiveMode.Create))
                         s = fill(zip);
-                    if (File.Exists(destination)) File.Delete(destination);
-                    File.Move(tmp, destination);
+                    if (File.Exists(destination))
+                        File.Replace(tmp, destination, null);
+                    else
+                        File.Move(tmp, destination);
                     return s;
                 });
                 window.Close();
@@ -962,14 +1083,32 @@ namespace BedrockLauncher.Handlers
             string destination = PickSavePath(
                 "BedrockLauncher-all-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".zip");
             if (destination == null) return;
+            string destFull = Path.GetFullPath(destination);
+            if (installations.Any(r => destFull.StartsWith(
+                    Path.GetFullPath(r.Folder).TrimEnd(
+                        Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar,
+                    StringComparison.OrdinalIgnoreCase)))
+            {
+                ToolboxUi.Error(L(
+                    "保存先が起動構成フォルダーの中です。zipが自分自身を含んでしまうため、別の場所を選んでください。",
+                    "The destination is inside an installation folder; the zip would contain itself. Pick another location."));
+                return;
+            }
             _ = ZipWithProgressAsync(L("全構成バックアップ", "Back up everything"), destination, zip =>
             {
                 int skipped = 0;
+                var usedPrefixes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var r in installations)
                 {
                     string prefix = ToolboxUi.SafeFileName(r.Profile.Name) + "/" +
-                                    ToolboxUi.SafeFileName(r.Installation.DisplayName_Full) + "/";
-                    skipped += ToolboxUi.AddDirectoryToZip(zip, r.Folder, prefix);
+                                    ToolboxUi.SafeFileName(r.Installation.DisplayName_Full);
+                    // Same profile+display name would merge two
+                    // installations into one folder inside the zip.
+                    string unique = prefix;
+                    int suffix = 2;
+                    while (!usedPrefixes.Add(unique))
+                        unique = prefix + " (" + suffix++ + ")";
+                    skipped += ToolboxUi.AddDirectoryToZip(zip, r.Folder, unique + "/");
                 }
                 return skipped;
             });
@@ -984,14 +1123,15 @@ namespace BedrockLauncher.Handlers
             _ = ZipWithProgressAsync(L("復旧キット作成", "Recovery kit"), destination, zip =>
             {
                 int skipped = 0;
+                var skippedNames = new List<string>();
                 void AddFile(string path, string entry)
                 {
                     try
                     {
                         if (File.Exists(path)) zip.CreateEntryFromFile(path, entry);
-                        else skipped++;
+                        else { skipped++; skippedNames.Add(entry); }
                     }
-                    catch { skipped++; }
+                    catch { skipped++; skippedNames.Add(entry); }
                 }
                 AddFile(fp.GetSettingsFilePath(), "settings.json");
                 AddFile(Path.Combine(fp.ExecutableDataDirectory, "language.txt"), "language.txt");
@@ -1017,8 +1157,12 @@ namespace BedrockLauncher.Handlers
                 var readme = zip.CreateEntry("README.txt");
                 using (var writer = new StreamWriter(readme.Open()))
                     writer.Write(L(
-                        "BedrockLauncher 復旧キット\nsettings.json と language.txt は data フォルダーへ、user_profile.json はデータ置き場へ戻してください。ワールド等のデータ本体は含まれていません（全構成バックアップを使ってください）。トークン類は含めていません。",
-                        "BedrockLauncher recovery kit\nPut settings.json and language.txt back into the data folder, user_profile.json into the data location. World data is not included (use Back up everything). No tokens are included."));
+                        "BedrockLauncher 復旧キット\nsettings.json と language.txt は data フォルダーへ、user_profile.json はデータ置き場へ戻してください。ワールド等のデータ本体は含まれていません（全構成バックアップを使ってください）。ログイン用トークン類は含めていませんが、設定ファイル自体は入っているので公開の場には出さないでください。",
+                        "BedrockLauncher recovery kit\nPut settings.json and language.txt back into the data folder, user_profile.json into the data location. World data is not included (use Back up everything). No login tokens are included, but the settings file itself is, so do not share this kit publicly.") +
+                        (skippedNames.Count > 0
+                            ? L("\n含まれなかったファイル: ", "\nFiles not included: ") +
+                              string.Join(", ", skippedNames)
+                            : ""));
                 return skipped;
             });
         }
@@ -1038,8 +1182,8 @@ namespace BedrockLauncher.Handlers
                 ("4. F5 / Ctrl+R で画面を更新", "4. F5 / Ctrl+R refreshes"),
                 ("5. Esc でオーバーレイ画面を閉じる", "5. Esc closes overlay pages"),
                 ("6. Ctrl+Shift+E でEasterEgg一覧", "6. Ctrl+Shift+E opens the EasterEgg list"),
-                ("テキスト入力欄にフォーカスがある間はショートカットは効きません（入力を邪魔しないため）",
-                 "Shortcuts are disabled while typing in a text field, so they never eat input"),
+                ("テキスト入力欄にフォーカスがある間は、ほとんどのショートカットは効きません（入力を邪魔しないため）。Ctrl+Shift+E だけは入力中でも効きます",
+                 "Most shortcuts are disabled while typing in a text field, so they never eat input. Ctrl+Shift+E still works while typing"),
             };
             ToolboxUi.ShowList(L("キーボードでプレイまで", "Keyboard-only guide"),
                 L("マウス無しで遊び始めるまでの最短手順です。",

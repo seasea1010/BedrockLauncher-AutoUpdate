@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using BedrockLauncher.Pages;
 
 namespace BedrockLauncher.Handlers
 {
@@ -21,6 +22,8 @@ namespace BedrockLauncher.Handlers
     internal static class ClassicEasterEggs
     {
         private static ClassicOverlay _overlay;
+        private static Page _page;
+        private static Window _hookedWindow;
         private static bool _attached;
         private static readonly Random Random = new Random();
 
@@ -42,20 +45,39 @@ namespace BedrockLauncher.Handlers
 
         public static void Attach(Page page, Grid rootGrid)
         {
-            if (_attached || page == null || rootGrid == null) return;
+            if (page == null || rootGrid == null) return;
+            if (_attached && ReferenceEquals(page, _page)) return;
             try
             {
+                if (_attached)
+                {
+                    if (_overlay?.Parent is Panel oldParent)
+                        oldParent.Children.Remove(_overlay);
+                    _attached = false;
+                }
+                _page = page;
                 _overlay = new ClassicOverlay { IsHitTestVisible = false };
-                Grid.SetColumn(_overlay, 0);
-                Grid.SetColumnSpan(_overlay,
-                    Math.Max(1, rootGrid.ColumnDefinitions.Count));
+                // Content column only, like the seasonal overlays; the
+                // corner face/mob anchor to its right edge either way.
+                Grid.SetColumn(_overlay,
+                    Math.Max(0, rootGrid.ColumnDefinitions.Count - 1));
                 Panel.SetZIndex(_overlay, 896);
                 rootGrid.Children.Add(_overlay);
 
                 page.PreviewMouseMove += (s, e) =>
-                    _overlay.OnMouseMove(page, e.GetPosition(rootGrid));
+                {
+                    if (ReferenceEquals(page, _page))
+                        _overlay.OnMouseMove(page, e.GetPosition(rootGrid));
+                };
+                page.MouseLeave += (s, e) =>
+                {
+                    if (ReferenceEquals(page, _page))
+                        _overlay.ClearHover();
+                };
                 page.PreviewMouseDown += (s, e) =>
                 {
+                    if (!ReferenceEquals(page, _page)) return;
+                    if (e.ChangedButton != MouseButton.Left) return;
                     var pos = e.GetPosition(rootGrid);
                     if (FaceRect(rootGrid.ActualWidth).Contains(pos))
                     {
@@ -64,26 +86,26 @@ namespace BedrockLauncher.Handlers
                         ShowFaceToast();
                     }
                 };
-                page.PreviewKeyDown += (s, e) =>
-                {
-                    if (e.Key == Key.B &&
-                        (Keyboard.Modifiers & ModifierKeys.Control) != 0)
-                        PlayOrbSound();
-                };
-                // Ctrl+B should also work when focus is elsewhere in
-                // the window, not only on the page itself.
+                // Ctrl+B on the window only, registered once: the old
+                // page+window pair both fired for one press (tunnelling
+                // PreviewKeyDown passes through both), playing the ping
+                // twice, and every Loaded added another window handler.
                 page.Loaded += (s, e) =>
                 {
+                    if (!ReferenceEquals(page, _page)) return;
                     var window = Window.GetWindow(page);
-                    if (window == null) return;
-                    window.PreviewKeyDown += (ws, we) =>
-                    {
-                        if (we.Key == Key.B &&
-                            (Keyboard.Modifiers & ModifierKeys.Control) != 0)
-                            PlayOrbSound();
-                    };
+                    if (window == null ||
+                        ReferenceEquals(window, _hookedWindow)) return;
+                    if (_hookedWindow != null)
+                        _hookedWindow.PreviewKeyDown -= OnWindowPreviewKeyDown;
+                    _hookedWindow = window;
+                    _hookedWindow.PreviewKeyDown += OnWindowPreviewKeyDown;
+                    _overlay.SetPage(page);
                 };
-                page.Unloaded += (s, e) => _overlay.Stop();
+                page.Unloaded += (s, e) =>
+                {
+                    if (ReferenceEquals(page, _page)) _overlay.Stop();
+                };
                 _overlay.SetPage(page);
                 _attached = true;
             }
@@ -91,6 +113,15 @@ namespace BedrockLauncher.Handlers
             {
                 Trace.WriteLine("ClassicEasterEggs attach failed: " + ex);
             }
+        }
+
+        private static void OnWindowPreviewKeyDown(object sender,
+            KeyEventArgs e)
+        {
+            if (e.Key == Key.B &&
+                (Keyboard.Modifiers & ModifierKeys.Control) != 0 &&
+                !e.IsRepeat)
+                PlayOrbSound();
         }
 
         private static DateTime _lastFaceToast = DateTime.MinValue;
@@ -108,11 +139,11 @@ namespace BedrockLauncher.Handlers
                 if ((DateTime.Now - _lastFaceToast).TotalSeconds < 5)
                     return;
                 _lastFaceToast = DateTime.Now;
-                bool ja = System.Globalization.CultureInfo
-                    .CurrentUICulture.TwoLetterISOLanguageName == "ja";
-                string title = (ja
-                    ? "実績を達成しました！ "
-                    : "Advancement made! ") +
+                bool ja = UiFeedback.IsJapanese;
+                // No egg is recorded for the face, so the title must
+                // not claim an advancement was made; it only shows the
+                // current progress.
+                string title = "EasterEgg " +
                     EasterEggs.DiscoveredCount + "/" +
                     EasterEggs.TotalCount;
                 string body = ShowShrug
@@ -136,6 +167,9 @@ namespace BedrockLauncher.Handlers
         /// Synthesized XP-orb ping: a short sine sweep with harmonics
         /// and a random pitch, generated as an in-memory WAV.
         /// </summary>
+        private static System.Media.SoundPlayer _orbPlayer;
+        private static MemoryStream _orbStream;
+
         private static void PlayOrbSound()
         {
             try
@@ -145,8 +179,9 @@ namespace BedrockLauncher.Handlers
                 int samples = (int)(sampleRate * seconds);
                 double baseFreq = 880 * Math.Pow(2,
                     Random.Next(-4, 8) / 12.0);
-                using (var stream = new MemoryStream())
-                using (var writer = new BinaryWriter(stream))
+                var stream = new MemoryStream();
+                using (var writer = new BinaryWriter(
+                    stream, System.Text.Encoding.UTF8, leaveOpen: true))
                 {
                     int dataBytes = samples * 2;
                     writer.Write(new[] { 'R', 'I', 'F', 'F' });
@@ -177,9 +212,14 @@ namespace BedrockLauncher.Handlers
                         writer.Write(sample);
                     }
                     stream.Position = 0;
-                    var player = new System.Media.SoundPlayer(stream);
-                    player.Play();
                 }
+                // Play() is asynchronous over the stream; keep the
+                // latest player/stream alive until the next ping.
+                _orbPlayer?.Dispose();
+                _orbStream?.Dispose();
+                _orbStream = stream;
+                _orbPlayer = new System.Media.SoundPlayer(stream);
+                _orbPlayer.Play();
             }
             catch (Exception ex)
             {
@@ -241,6 +281,12 @@ namespace BedrockLauncher.Handlers
             _rendering = true;
         }
 
+        public void ClearHover()
+        {
+            _hoverTarget = null;
+            _mobShownForHover = false;
+        }
+
         public void OnMouseMove(Page page, Point pos)
         {
             if (AnimationsDisabled) return;
@@ -293,6 +339,21 @@ namespace BedrockLauncher.Handlers
                 return;
 
             bool changed = false;
+
+            if (AnimationsDisabled)
+            {
+                // A hover recorded before animations were disabled, or
+                // a mob already out, must not linger/summon now.
+                if (_mobKind >= 0) { _mobKind = -1; _mobAlpha = 0; changed = true; }
+                ClearHover();
+                if (changed) InvalidateVisual();
+                return;
+            }
+            // Navigating away (or the button being disabled/hidden)
+            // while hovering must not summon the mob on another page.
+            if (_hoverTarget is FrameworkElement hoverElement &&
+                !hoverElement.IsVisible)
+                ClearHover();
 
             // A few seconds of hovering the play button summons a mob.
             if (_hoverTarget != null && !_mobShownForHover &&

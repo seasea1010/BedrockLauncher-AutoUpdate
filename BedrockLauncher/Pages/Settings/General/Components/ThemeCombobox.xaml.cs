@@ -16,6 +16,18 @@ namespace BedrockLauncher.Pages.Settings.General.Components
         public ThemeCombobox()
         {
             InitializeComponent();
+            // Rebuild on every show: custom theme files added while the
+            // launcher runs, and theme changes made from the About page
+            // switcher, must be reflected here instead of a stale list /
+            // stale selection from first initialization.
+            Loaded += (s, e) =>
+            {
+                try { ThemeCombobox_Initialized(s, e); }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Trace.WriteLine("Theme list refresh failed: " + ex);
+                }
+            };
         }
 
         private bool _initializing;
@@ -63,7 +75,7 @@ namespace BedrockLauncher.Pages.Settings.General.Components
                 var item = new ComboBoxItem();
                 item.VerticalContentAlignment = System.Windows.VerticalAlignment.Center;
 
-                var customString = Application.Current.TryFindResource("ThemeEntries_Custom") ?? string.Empty;
+                var customString = Application.Current.TryFindResource("ThemeEntries_Custom") ?? "Custom";
 
                 if (brush != null) item.Foreground = brush;
                 if (isCustom)
@@ -99,7 +111,14 @@ namespace BedrockLauncher.Pages.Settings.General.Components
             }
             else
             {
+                // The saved theme no longer exists (deleted custom file).
+                // Persist the fallback we display; otherwise the combo
+                // shows LatestUpdate while the setting keeps the dead
+                // theme, and re-selecting the displayed item fires no
+                // SelectionChanged, so it could never be applied.
                 this.SelectedItem = items.Where(x => x.Tag.ToString() == "LatestUpdate").FirstOrDefault();
+                Properties.LauncherSettings.Default.CurrentTheme = "LatestUpdate";
+                Properties.LauncherSettings.Default.Save();
             }
             }
             finally { _initializing = false; }

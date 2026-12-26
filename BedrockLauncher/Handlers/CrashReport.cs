@@ -496,12 +496,21 @@ namespace BedrockLauncher.Handlers
                 candidates.Add(path);
             }
 
-            // Installation data (packageData = com.mojang equivalent).
+            // Installation data. GDK keeps logs at the packageData root
+            // (the linked %APPDATA%\Minecraft Bedrock folder) and per-account
+            // data under Users\<id>\games\com.mojang; UWP packageData is
+            // com.mojang itself. Search every root.
             if (!string.IsNullOrEmpty(ctx.DataPath))
             {
                 AddDir(Path.Combine(ctx.DataPath, "crashpad", "reports"));
                 AddDir(Path.Combine(ctx.DataPath, "logs"));
                 AddDir(ctx.DataPath);
+                foreach (string root in InstallationDataPaths
+                             .FindComMojangFolders(ctx.DataPath))
+                {
+                    AddDir(Path.Combine(root, "crashpad", "reports"));
+                    AddDir(Path.Combine(root, "logs"));
+                }
                 string parent = Path.GetDirectoryName(
                     ctx.DataPath.TrimEnd(Path.DirectorySeparatorChar));
                 if (!string.IsNullOrEmpty(parent))

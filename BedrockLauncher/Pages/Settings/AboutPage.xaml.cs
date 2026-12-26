@@ -75,7 +75,11 @@ namespace BedrockLauncher.Pages.Settings
                 : L("Update_LatestKnown", "Latest stable release: {0}", latest);
             string checkedText = _lastCheckedAt.HasValue
                 ? L("Update_LastChecked", "Last checked: {0}", _lastCheckedAt.Value.ToString("yyyy-MM-dd HH:mm:ss"))
-                : L("Update_NeverChecked", "Last checked: never (this session)");
+                : !string.IsNullOrEmpty(latest)
+                    // A latest version is known, so a check (startup or
+                    // elsewhere) did happen; "never" would contradict it.
+                    ? L("Update_LastCheckedEarlier", "Last checked: earlier this session")
+                    : L("Update_NeverChecked", "Last checked: never (this session)");
             UpdateMetaText.Text = latestText + "  /  " + checkedText;
         }
 
@@ -83,9 +87,15 @@ namespace BedrockLauncher.Pages.Settings
         {
             var updater = MainDataModel.Updater;
             string latest = updater?.LatestStableRelease?.tag_name;
-            if (string.IsNullOrEmpty(latest))
+            if (!string.IsNullOrEmpty(updater?.LastCheckError))
+                // The last check failed: say so instead of presenting a
+                // stale latest version as the current state.
                 return L("Update_CheckFailed", "Could not check for updates. Check your internet connection and try again.") +
-                       (string.IsNullOrEmpty(updater?.LastCheckError) ? "" : " (" + updater.LastCheckError + ")");
+                       " (" + updater.LastCheckError + ")" +
+                       (string.IsNullOrEmpty(latest) ? ""
+                           : " " + L("Update_LastKnownLatest", "Last known latest stable release: {0}.", latest));
+            if (string.IsNullOrEmpty(latest))
+                return L("Update_CheckFailed", "Could not check for updates. Check your internet connection and try again.");
             if (AutoUpdatePlanner.IsNewer(updater.CurrentVersion, latest))
                 return L("Update_StatusAvailable", "BedrockLauncher {0} is available (current version {1}).", latest, updater.CurrentVersion)
                        + " " + L("Update_StatusForkWarning",
@@ -130,11 +140,10 @@ namespace BedrockLauncher.Pages.Settings
             SetUpdateBusy(true, L("Update_Getting", "Getting the update…"));
             try
             {
-                // UpdateButton_Click is async void and shows its own dialogs;
-                // it either hands over to the updater (app exits) or returns
-                // after a confirmation/failure dialog.
-                MainDataModel.Updater.UpdateButton_Click(sender, e);
-                await Task.Delay(2000);
+                // Await the real check + confirmation instead of guessing
+                // with a fixed delay: a slow check used to re-enable the
+                // buttons and stamp "last checked" while still running.
+                await MainDataModel.Updater.UpdateButtonAsync(sender, e);
                 _lastCheckedAt = DateTime.Now;
                 UpdateStatusText.Text = DescribeUpdateState();
             }
@@ -176,13 +185,23 @@ namespace BedrockLauncher.Pages.Settings
             System.Threading.Tasks.Task.Run(() =>
             {
                 string error = Handlers.AutoUpdater.SyncScheduledTask(enabled);
-                if (error != null && enabled)
+                if (error != null)
                 {
-                    Dispatcher.Invoke(() => MessageBox.Show(
-                        L("Update_TaskRegisterFailed", "BedrockLauncher could not register its automatic update task, so updates will only be checked while this version is installed.")
-                        + "\n\n" + error,
-                        L("AutoUpdate_Title", "BedrockLauncher Auto-Update"),
-                        MessageBoxButton.OK, MessageBoxImage.Warning));
+                    // Warn on removal failure too: a task that could not
+                    // be deleted keeps updating even though the setting
+                    // (and the status line above) now says off.
+                    string message = L(enabled ? "Update_TaskRegisterFailed" : "Update_TaskRemoveFailed",
+                        enabled
+                            ? "BedrockLauncher could not register its automatic update task, so updates will only be checked while this version is installed."
+                            : "BedrockLauncher could not remove its automatic update task, so it may keep updating in the background. You can delete the \"BedrockLauncher AutoUpdate\" task in Task Scheduler.")
+                        + "\n\n" + error;
+                    Dispatcher.Invoke(() =>
+                    {
+                        UpdateStatusText.Text = message;
+                        MessageBox.Show(message,
+                            L("AutoUpdate_Title", "BedrockLauncher Auto-Update"),
+                            MessageBoxButton.OK, MessageBoxImage.Warning);
+                    });
                 }
             });
         }
@@ -196,7 +215,7 @@ namespace BedrockLauncher.Pages.Settings
         private string LogsDirectory => Path.Combine(DataDirectory, "logs");
         private string AutoUpdateLogPath => Path.Combine(DataDirectory, "autoupdate", "autoupdate.log");
 
-        private void OpenFolder(string path)
+        private bool OpenFolder(string path)
         {
             try
             {
@@ -208,12 +227,14 @@ namespace BedrockLauncher.Pages.Settings
                     UseShellExecute = true
                 });
                 ToolsStatusText.Text = L("AboutUtil_OpenedFolder", "Opened: {0}", path);
+                return true;
             }
             catch (Exception ex)
             {
                 ToolsStatusText.Text = L("AboutUtil_OpenFailed", "Could not open: {0}", ex.Message);
                 MessageBox.Show(ToolsStatusText.Text + "\n\n" + path,
                     L("AboutUtil_ToolsTitle", "Tools"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
             }
         }
 
@@ -233,8 +254,11 @@ namespace BedrockLauncher.Pages.Settings
                 }
                 else
                 {
-                    ToolsStatusText.Text = L("AboutUtil_FileMissing", "Not found yet: {0}", path);
-                    OpenFolder(Path.GetDirectoryName(path));
+                    // Keep the "not found" note visible: OpenFolder would
+                    // otherwise overwrite it with "Opened: <folder>".
+                    string missing = L("AboutUtil_FileMissing", "Not found yet: {0}", path);
+                    if (OpenFolder(Path.GetDirectoryName(path)))
+                        ToolsStatusText.Text = missing + " / " + ToolsStatusText.Text;
                 }
             }
             catch (Exception ex)
@@ -328,21 +352,32 @@ namespace BedrockLauncher.Pages.Settings
 
         private async Task RefreshStorageAsync()
         {
-            StorageStatusText.Text = L("AboutUtil_CalculatingSizes", "Calculating folder sizes…");
-            string versions = VersionsDirectory;
-            string installations = InstallationsDirectory;
-            string cache = PackageCacheDirectory;
-            var sizes = await Task.Run(() => new
+            try
             {
-                Versions = DirectorySize(versions),
-                Installations = DirectorySize(installations),
-                Cache = DirectorySize(cache)
-            });
-            _packageCacheBytes = sizes.Cache;
-            StorageStatusText.Text =
-                L("AboutUtil_VersionsSize", "Versions folder: {0}", FormatBytes(sizes.Versions)) + "  /  " +
-                L("AboutUtil_InstallationsSize", "Installations folder: {0}", FormatBytes(sizes.Installations)) + "  /  " +
-                L("AboutUtil_PackageCacheSize", "Package cache: {0}", FormatBytes(sizes.Cache));
+                StorageStatusText.Text = L("AboutUtil_CalculatingSizes", "Calculating folder sizes…");
+                string versions = VersionsDirectory;
+                string installations = InstallationsDirectory;
+                string cache = PackageCacheDirectory;
+                var sizes = await Task.Run(() => new
+                {
+                    Versions = DirectorySize(versions),
+                    Installations = DirectorySize(installations),
+                    Cache = DirectorySize(cache)
+                });
+                _packageCacheBytes = sizes.Cache;
+                StorageStatusText.Text =
+                    L("AboutUtil_VersionsSize", "Versions folder: {0}", FormatBytes(sizes.Versions)) + "  /  " +
+                    L("AboutUtil_InstallationsSize", "Installations folder: {0}", FormatBytes(sizes.Installations)) + "  /  " +
+                    L("AboutUtil_PackageCacheSize", "Package cache: {0}", FormatBytes(sizes.Cache));
+            }
+            catch (Exception ex)
+            {
+                // Never leave "Calculating…" up forever (or crash the
+                // async-void Loaded handler) when a path cannot be read.
+                Trace.WriteLine("RefreshStorageAsync failed: " + ex);
+                StorageStatusText.Text = L("AboutUtil_SizeFailed",
+                    "Could not calculate folder sizes: {0}", ex.Message);
+            }
         }
 
         private async void ClearCacheButton_Click(object sender, RoutedEventArgs e)

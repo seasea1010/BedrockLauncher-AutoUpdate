@@ -67,7 +67,7 @@ namespace BedrockLauncher.Handlers
 
         // ---------- shared helpers ----------
 
-        private static bool Ja => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ja";
+        private static bool Ja => ExtraL10n.Ja;
         private static string L(string ja, string en) => Ja ? ja : en;
 
         private static readonly Brush Bg = new SolidColorBrush(Color.FromRgb(0x33, 0x33, 0x33));
@@ -128,6 +128,14 @@ namespace BedrockLauncher.Handlers
                 }
             }
             catch { /* owner is optional */ }
+            win.PreviewKeyDown += (s2, e) =>
+            {
+                if (e.Key == System.Windows.Input.Key.Escape)
+                {
+                    e.Handled = true;
+                    win.Close();
+                }
+            };
             return win;
         }
 
@@ -167,10 +175,19 @@ namespace BedrockLauncher.Handlers
             VerticalScrollBarVisibility = multiline ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled
         };
 
-        /// <summary>Searchable list window. Rows are display strings; onPick gets the index.</summary>
         private static void ListWindow(string title, IList<string> rows,
+            Action<int> onPick, string pickLabel, bool searchable = true) =>
+            ListWindow(title, () => rows, onPick, pickLabel, searchable);
+
+        /// <summary>Searchable list window. Rows are display strings;
+        /// onPick gets the index. The factory is re-run after each pick so
+        /// edits (notes/tags/pins/seeds/renames) show immediately instead
+        /// of leaving the pre-edit text on screen.</summary>
+        private static void ListWindow(string title, Func<IList<string>> rowsFactory,
             Action<int> onPick, string pickLabel, bool searchable = true)
         {
+            IList<string> rows = rowsFactory() ?? new List<string>();
+            string query = string.Empty;
             var root = new DockPanel { Margin = new Thickness(10) };
             var list = new ListBox
             {
@@ -181,17 +198,43 @@ namespace BedrockLauncher.Handlers
             var visible = new List<int>();
             void Refresh(string q)
             {
+                query = q ?? string.Empty;
                 list.Items.Clear();
                 visible.Clear();
                 for (int i = 0; i < rows.Count; i++)
                 {
-                    if (string.IsNullOrEmpty(q) ||
-                        rows[i].IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
+                    if (string.IsNullOrEmpty(query) ||
+                        (rows[i] ?? string.Empty).IndexOf(query,
+                            StringComparison.OrdinalIgnoreCase) >= 0)
                     {
                         list.Items.Add(rows[i]);
                         visible.Add(i);
                     }
                 }
+                if (visible.Count == 0)
+                {
+                    list.Items.Add(new ListBoxItem
+                    {
+                        Content = rows.Count == 0
+                            ? L("項目がありません。", "Nothing here.")
+                            : L("一致する項目がありません。", "No matching items."),
+                        IsEnabled = false,
+                        Foreground = Fg,
+                    });
+                }
+            }
+            void Pick(int visibleIndex)
+            {
+                if (visibleIndex < 0 || visibleIndex >= visible.Count) return;
+                int index = visible[visibleIndex];
+                onPick(index);
+                // Reload rows: the pick may have edited the underlying
+                // data, and the old text must not stay on screen.
+                try { rows = rowsFactory() ?? new List<string>(); }
+                catch { /* keep old rows if reload fails */ }
+                Refresh(query);
+                if (visibleIndex < visible.Count)
+                    list.SelectedIndex = visibleIndex;
             }
             Refresh("");
             if (searchable)
@@ -207,8 +250,9 @@ namespace BedrockLauncher.Handlers
             buttons.Children.Add(Btn(pickLabel, () =>
             {
                 int sel = list.SelectedIndex;
-                if (sel < 0) { Info(L("項目を選んでください。", "Select an item first.")); return; }
-                onPick(visible[sel]);
+                if (sel < 0 || sel >= visible.Count)
+                { Info(L("項目を選んでください。", "Select an item first.")); return; }
+                Pick(sel);
             }, accent: true));
             buttons.Children.Add(Btn(L("閉じる", "Close"), () => win?.Close()));
             DockPanel.SetDock(buttons, Dock.Bottom);
@@ -216,8 +260,15 @@ namespace BedrockLauncher.Handlers
             root.Children.Add(list);
             list.MouseDoubleClick += (s, e) =>
             {
+                // Only a double-click on an actual item counts; clicking
+                // empty space/scrollbar re-fired the previous selection.
+                var item = System.Windows.Media.VisualTreeHelper.HitTest(
+                    list, e.GetPosition(list))?.VisualHit as DependencyObject;
+                while (item != null && !(item is ListBoxItem))
+                    item = System.Windows.Media.VisualTreeHelper.GetParent(item);
+                if (item == null) return;
                 int sel = list.SelectedIndex;
-                if (sel >= 0) Guard(() => onPick(visible[sel]));
+                if (sel >= 0) Guard(() => Pick(sel));
             };
             win = MakeWindow(title, root);
             win.Show();
@@ -232,8 +283,12 @@ namespace BedrockLauncher.Handlers
             root.Children.Add(box);
             var buttons = new StackPanel { Orientation = Orientation.Horizontal };
             Window win = null;
-            buttons.Children.Add(Btn("OK", () => { result = box.Text; win?.Close(); }, accent: true));
-            buttons.Children.Add(Btn(L("キャンセル", "Cancel"), () => win?.Close()));
+            var ok = Btn("OK", () => { result = box.Text; win?.Close(); }, accent: true);
+            ok.IsDefault = true;
+            var cancel = Btn(L("キャンセル", "Cancel"), () => win?.Close());
+            cancel.IsCancel = true;
+            buttons.Children.Add(ok);
+            buttons.Children.Add(cancel);
             root.Children.Add(buttons);
             win = MakeWindow(title, root, 460, 200);
             box.Focus();
@@ -272,15 +327,27 @@ namespace BedrockLauncher.Handlers
                         s.Tags ??= new Dictionary<string, List<string>>();
                         s.Pins ??= new List<string>();
                         s.Seeds ??= new Dictionary<string, string>();
+                        foreach (string key in s.Tags.Keys.ToList())
+                            s.Tags[key] = (s.Tags[key] ?? new List<string>())
+                                .Where(t => !string.IsNullOrWhiteSpace(t)).ToList();
+                        s.Pins = s.Pins.Where(x => !string.IsNullOrEmpty(x)).ToList();
                         return s;
                     }
                 }
             }
-            catch (Exception ex)
+            catch (JsonException ex)
             {
                 BackupCorrupt(StorePath);
                 Info(L("保存データが壊れていたため退避して初期化しました: ",
                        "Saved data was corrupt; backed it up and reset: ") + ex.Message);
+            }
+            catch (Exception ex)
+            {
+                // Transient IO (locked file etc.): do not move a healthy
+                // file aside and lose tags/pins/seeds.
+                Info(L("保存データを読み込めませんでした: ",
+                       "Could not read saved data: ") + ex.Message);
+                return new Store();
             }
             // notes.json is the canonical note file; seed from it if present.
             var store = new Store();
@@ -369,9 +436,10 @@ namespace BedrockLauncher.Handlers
 
         private static List<WorldRef> AllWorlds()
         {
-            // Reuse the toolbox scan: it knows the UWP (games/com.mojang)
-            // and GDK (Users/Shared/games/com.mojang) layouts. Looking only
-            // at packageData/minecraftWorlds misses real worlds.
+            // Reuse the toolbox scan: it aggregates every com.mojang root
+            // (GDK Users/<id> per account plus Users/Shared, UWP packageData
+            // itself). Looking only at packageData/minecraftWorlds or at
+            // Users/Shared misses a signed-in player's real worlds.
             return ToolboxUi.AllWorlds(measureSize: false)
                 .Select(w => new WorldRef
                 {
@@ -398,13 +466,18 @@ namespace BedrockLauncher.Handlers
             var all = RequireInstallations();
             if (all.Count == 0) return;
             var store = LoadStore();
-            var rows = all.Select(r =>
-                r.Label + (store.Notes.TryGetValue(r.Key, out var n) && !string.IsNullOrWhiteSpace(n)
-                    ? "  —  " + n.Replace("\r", " ").Replace("\n", " ")
-                    : "")).ToList();
-            ListWindow(L("起動構成メモ", "Installation notes"), rows, idx =>
+            List<string> Rows()
+            {
+                store = LoadStore();
+                return all.Select(r =>
+                    r.Label + (store.Notes.TryGetValue(r.Key, out var n) && !string.IsNullOrWhiteSpace(n)
+                        ? "  —  " + n.Replace("\r", " ").Replace("\n", " ")
+                        : "")).ToList();
+            }
+            ListWindow(L("起動構成メモ", "Installation notes"), Rows, idx =>
             {
                 var r = all[idx];
+                store = LoadStore();
                 store.Notes.TryGetValue(r.Key, out var current);
                 string edited = Prompt(L("メモ編集", "Edit note"), r.Label, current ?? "");
                 if (edited == null) return;
@@ -423,13 +496,14 @@ namespace BedrockLauncher.Handlers
             if (all.Count == 0) return;
             var store = LoadStore();
             string Row(InstRef r) => r.Label +
-                (store.Tags.TryGetValue(r.Key, out var t) && t.Count > 0
+                (store.Tags.TryGetValue(r.Key, out var t) && t != null && t.Count > 0
                     ? "  [" + string.Join(", ", t) + "]" : "");
-            var rows = all.Select(Row).ToList();
+            List<string> Rows() { store = LoadStore(); return all.Select(Row).ToList(); }
             ListWindow(L("起動構成タグ付け（検索欄でタグ絞り込み可）",
-                         "Installation tags (search filters by tag)"), rows, idx =>
+                         "Installation tags (search filters by tag)"), Rows, idx =>
             {
                 var r = all[idx];
+                store = LoadStore();
                 store.Tags.TryGetValue(r.Key, out var tags);
                 string edited = Prompt(L("タグ編集", "Edit tags"),
                     r.Label + L("（カンマ区切り）", " (comma separated)"),
@@ -452,9 +526,13 @@ namespace BedrockLauncher.Handlers
             var all = RequireInstallations();
             if (all.Count == 0) return;
             var store = LoadStore();
-            var rows = all.Select(r =>
-                (store.Pins.Contains(r.Key) ? "★ " : "☆ ") + r.Label).ToList();
-            ListWindow(L("起動構成ピン留め", "Pinned installations"), rows, idx =>
+            List<string> Rows()
+            {
+                store = LoadStore();
+                return all.Select(r =>
+                    (store.Pins.Contains(r.Key) ? "★ " : "☆ ") + r.Label).ToList();
+            }
+            ListWindow(L("起動構成ピン留め", "Pinned installations"), Rows, idx =>
             {
                 var r = all[idx];
                 bool pinned = false;
@@ -490,7 +568,8 @@ namespace BedrockLauncher.Handlers
             var worlds = RequireWorlds();
             if (worlds.Count == 0) return;
             ListWindow(L("ワールド名を編集", "Rename world"),
-                worlds.Select(w => w.Label).ToList(), idx =>
+                () => { worlds = AllWorlds(); return worlds.Select(w => w.Label).ToList(); },
+                idx =>
             {
                 var w = worlds[idx];
                 string edited = Prompt(L("ワールド名", "World name"), w.Label, w.Name);
@@ -562,12 +641,17 @@ namespace BedrockLauncher.Handlers
             var worlds = RequireWorlds();
             if (worlds.Count == 0) return;
             var store = LoadStore();
-            var rows = worlds.Select(w => w.Label +
-                (store.Seeds.TryGetValue(w.Key, out var s) && !string.IsNullOrWhiteSpace(s)
-                    ? "  —  seed: " + s : "")).ToList();
-            ListWindow(L("シード値メモ", "Seed notes"), rows, idx =>
+            List<string> Rows()
+            {
+                store = LoadStore();
+                return worlds.Select(w => w.Label +
+                    (store.Seeds.TryGetValue(w.Key, out var s) && !string.IsNullOrWhiteSpace(s)
+                        ? "  —  seed: " + s : "")).ToList();
+            }
+            ListWindow(L("シード値メモ", "Seed notes"), Rows, idx =>
             {
                 var w = worlds[idx];
+                store = LoadStore();
                 store.Seeds.TryGetValue(w.Key, out var current);
                 string edited = Prompt(L("シード値", "Seed"), w.Label, current ?? "");
                 if (edited == null) return;
@@ -594,8 +678,13 @@ namespace BedrockLauncher.Handlers
                 string serversPath = Path.Combine(DataDir, "servers.json");
                 if (File.Exists(serversPath))
                 {
-                    dynamic arr = JsonConvert.DeserializeObject(File.ReadAllText(serversPath));
-                    var first = arr is Newtonsoft.Json.Linq.JArray ja && ja.Count > 0 ? ja[0] : null;
+                    // servers.json is {"servers":[...]} (ServerListStore),
+                    // not a bare array; the old parse never matched and
+                    // prefill silently never happened.
+                    var json = Newtonsoft.Json.Linq.JObject.Parse(
+                        File.ReadAllText(serversPath));
+                    var arr = json["servers"] as Newtonsoft.Json.Linq.JArray;
+                    var first = arr != null && arr.Count > 0 ? arr[0] : null;
                     if (first != null)
                     {
                         name = (string)(first["Name"] ?? first["name"]) ?? "";
@@ -648,14 +737,33 @@ namespace BedrockLauncher.Handlers
                     Info(L("アドレスを入れてください。", "Enter an address."));
                     return;
                 }
+                string p = portBox.Text.Trim();
+                if (p.Length > 0 && (!int.TryParse(p, out int portNum) ||
+                                     portNum < 1 || portNum > 65535))
+                {
+                    Info(L("ポートは1〜65535で入れてください。",
+                           "Port must be 1-65535."));
+                    return;
+                }
+                // Normalize host:port / [ipv6] input so the copied text
+                // never becomes "host:19132:19132".
+                string hostPort;
+                if (addr.StartsWith("[") && addr.Contains("]"))
+                    hostPort = addr.Contains("]:") ? addr
+                        : addr + (p.Length > 0 ? ":" + p : "");
+                else if (addr.Count(c => c == ':') == 1)
+                    hostPort = addr;
+                else if (addr.Count(c => c == ':') > 1)
+                    hostPort = "[" + addr + "]" + (p.Length > 0 ? ":" + p : "");
+                else
+                    hostPort = addr + (p.Length > 0 ? ":" + p : "");
                 string fmt = radios.First(r => r.IsChecked == true).Tag as string;
                 UpdateStore(fresh => fresh.ServerCopyFormat = fmt);
-                string p = portBox.Text.Trim();
                 string text = fmt == "address" ? addr
                     : fmt == "named"
-                        ? (string.IsNullOrWhiteSpace(nameBox.Text) ? addr : nameBox.Text.Trim())
-                          + " / " + addr + (p.Length > 0 ? ":" + p : "")
-                        : addr + (p.Length > 0 ? ":" + p : "");
+                        ? (string.IsNullOrWhiteSpace(nameBox.Text) ? hostPort : nameBox.Text.Trim())
+                          + " / " + hostPort
+                        : hostPort;
                 Copy(text);
             }, accent: true));
             buttons.Children.Add(Btn(L("閉じる", "Close"), () => win?.Close()));
@@ -670,9 +778,14 @@ namespace BedrockLauncher.Handlers
             {
                 ("/give", L("対象 / アイテムID / 個数", "target / item id / count"),
                     a => $"/give {A(a,0,"@p")} {A(a,1,"diamond")} {A(a,2,"1")}"),
-                ("/tp", L("対象 / X / Y / Z（または対象2）", "target / x / y / z (or second target)"),
-                    a => string.IsNullOrWhiteSpace(A(a,3,""))
-                        ? $"/tp {A(a,0,"@p")} {A(a,1,"0")} {A(a,2,"64")}"
+                ("/tp", L("対象 / X / Y / Z（X欄に対象を入れると対象へTP）",
+                          "target / x / y / z (put a target in the X field to tp to it)"),
+                    a => !string.IsNullOrWhiteSpace(A(a,1,"")) &&
+                         string.IsNullOrWhiteSpace(A(a,2,"")) &&
+                         string.IsNullOrWhiteSpace(A(a,3,"")) &&
+                         !char.IsDigit(A(a,1,"")[0]) && A(a,1,"")[0] != '-' &&
+                         A(a,1,"")[0] != '~'
+                        ? $"/tp {A(a,0,"@p")} {A(a,1,"@s")}"
                         : $"/tp {A(a,0,"@p")} {A(a,1,"0")} {A(a,2,"64")} {A(a,3,"0")}"),
                 ("/gamemode", L("モード(survival/creative/adventure/spectator) / 対象", "mode / target"),
                     a => $"/gamemode {A(a,0,"creative")} {A(a,1,"@p")}"),
@@ -700,8 +813,11 @@ namespace BedrockLauncher.Handlers
             var hint = Label("");
             root.Children.Add(hint);
             var fields = new TextBox[4];
+            var fieldLabels = new TextBlock[4];
             for (int i = 0; i < fields.Length; i++)
             {
+                fieldLabels[i] = Label("");
+                root.Children.Add(fieldLabels[i]);
                 fields[i] = Input();
                 root.Children.Add(fields[i]);
             }
@@ -715,6 +831,20 @@ namespace BedrockLauncher.Handlers
             {
                 var t = templates[Math.Max(0, combo.SelectedIndex)];
                 hint.Text = t.Hint;
+                // Label each field and disable the ones this command does
+                // not use: typing into an unused box looked like a dead
+                // control, and unlabelled boxes were guesswork.
+                string[] parts = t.Hint.Split('/');
+                for (int i = 0; i < fields.Length; i++)
+                {
+                    bool used = i < parts.Length;
+                    fields[i].IsEnabled = used;
+                    fieldLabels[i].Text = used ? parts[i].Trim() : string.Empty;
+                    fieldLabels[i].Visibility = used
+                        ? Visibility.Visible : Visibility.Collapsed;
+                    fields[i].Visibility = used
+                        ? Visibility.Visible : Visibility.Collapsed;
+                }
                 preview.Text = t.Build(fields.Select(f => f.Text.Trim()).ToArray());
             }
             combo.SelectionChanged += (s, e) => Refresh();
@@ -782,7 +912,7 @@ namespace BedrockLauncher.Handlers
             "knockback / ノックバック — 最大2（剣）",
             "fire_aspect / 火属性 — 最大2（剣）",
             "looting / ドロップ増加 — 最大3（剣）",
-            "sweeping_edge / 範囲ダメージ増加 — 最大3（剣）",
+            "sweeping_edge / 範囲ダメージ増加 — 最大3（剣、Java版のみ・統合版には無い）",
             "efficiency / 効率強化 — 最大5（ツール）",
             "silk_touch / シルクタッチ — 最大1（ツール）",
             "unbreaking / 耐久力 — 最大3",
@@ -904,6 +1034,10 @@ namespace BedrockLauncher.Handlers
                 ("§k", "obfuscated / 難読化", Colors.White),
                 ("§r", "reset / リセット", Colors.White),
             };
+            // §k/§m/§n are Java-only; Bedrock ignores them. Say so in the
+            // window title area via the list itself is complex, so the
+            // copy confirmation carries the note for those three.
+
             var root = new DockPanel { Margin = new Thickness(10) };
             var list = new ListBox { Background = Panel, BorderBrush = Panel };
             foreach (var (code, name, colour) in codes)
@@ -931,7 +1065,11 @@ namespace BedrockLauncher.Handlers
             {
                 int sel = list.SelectedIndex;
                 if (sel < 0) { Info(L("項目を選んでください。", "Select an item first.")); return; }
-                Copy(codes[sel].Code);
+                string code = codes[sel].Code;
+                Copy(code);
+                if (code == "§k" || code == "§m" || code == "§n")
+                    Info(L("※このコードはJava版用で、統合版では効きません。",
+                           "Note: this code is Java-only; Bedrock ignores it."));
             }, accent: true));
             buttons.Children.Add(Btn(L("閉じる", "Close"), () => win?.Close()));
             DockPanel.SetDock(buttons, Dock.Bottom);

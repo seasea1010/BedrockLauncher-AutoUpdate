@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using BedrockLauncher.ViewModels;
 
 namespace BedrockLauncher.Pages.Toolbox
@@ -40,14 +41,30 @@ namespace BedrockLauncher.Pages.Toolbox
 
             _search = ToolboxUi.MakeTextBox();
             _search.FontSize = 15;
-            DockPanel.SetDock(_search, Dock.Top);
+            _search.Padding = new Thickness(34, 4, 6, 4);
+            var searchHost = new Grid();
+            searchHost.Children.Add(_search);
+            searchHost.Children.Add(new Image
+            {
+                Width = 20,
+                Height = 20,
+                Margin = new Thickness(8, 0, 0, 0),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false,
+                SnapsToDevicePixels = true,
+                Source = TryFindResource("SearchIcon") as ImageSource,
+            });
+            RenderOptions.SetBitmapScalingMode(
+                searchHost.Children[1], BitmapScalingMode.NearestNeighbor);
+            DockPanel.SetDock(searchHost, Dock.Top);
             // Placeholder text via a watermark label would need extra plumbing;
             // the accessible name + tooltip carry the hint instead.
             _search.ToolTip = L("ツール名・説明・カテゴリで検索", "Search by name, description or category");
             System.Windows.Automation.AutomationProperties.SetName(_search,
                 L("ツール検索", "Search tools"));
             _search.TextChanged += (_, __) => Render();
-            root.Children.Add(_search);
+            root.Children.Add(searchHost);
 
             _list = new StackPanel();
             var scroll = new ScrollViewer
@@ -61,6 +78,21 @@ namespace BedrockLauncher.Pages.Toolbox
             ToolboxRegistry.Changed += OnRegistryChanged;
             Unloaded += (_, __) => ToolboxRegistry.Changed -= OnRegistryChanged;
             Loaded += (_, __) => { Render(); _search.Focus(); };
+            // The main window's Esc/Ctrl+T handler deliberately ignores keys
+            // while a text box has focus, and this page focuses the search
+            // box on open, so Esc (advertised on the close button) and
+            // Ctrl+T did nothing here. Handle both locally.
+            PreviewKeyDown += (_, e) =>
+            {
+                bool ctrl = (System.Windows.Input.Keyboard.Modifiers &
+                             System.Windows.Input.ModifierKeys.Control) != 0;
+                if (e.Key == System.Windows.Input.Key.Escape ||
+                    (ctrl && e.Key == System.Windows.Input.Key.T))
+                {
+                    e.Handled = true;
+                    MainViewModel.Default.SetOverlayFrame(null);
+                }
+            };
         }
 
         private void OnRegistryChanged() =>
@@ -70,9 +102,15 @@ namespace BedrockLauncher.Pages.Toolbox
         {
             string query = _search.Text;
             var items = ToolboxRegistry.Items.Where(x => x.Matches(query)).ToList();
-            _count.Text = string.Format(
-                L("{0} 個のツール（Ctrl+T で開く）", "{0} tools (open with Ctrl+T)"),
-                ToolboxRegistry.Items.Count);
+            // Show the filtered count too: showing only the total while
+            // searching made the header disagree with the list below it.
+            _count.Text = string.IsNullOrWhiteSpace(query)
+                ? string.Format(
+                    L("{0} 個のツール（Ctrl+T で開く）", "{0} tools (open with Ctrl+T)"),
+                    ToolboxRegistry.Items.Count)
+                : string.Format(
+                    L("{0} / {1} 個のツールが一致", "{0} of {1} tools match"),
+                    items.Count, ToolboxRegistry.Items.Count);
 
             _list.Children.Clear();
             if (items.Count == 0)

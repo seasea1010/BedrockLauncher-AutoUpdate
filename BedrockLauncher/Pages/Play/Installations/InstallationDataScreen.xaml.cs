@@ -21,16 +21,17 @@ namespace BedrockLauncher.Pages.Play.Installations
 
     /// <summary>
     /// Overlay screen for one installation's save data: worlds, screenshots
-    /// and resource/behavior packs. The installation's packageData folder is
-    /// linked as the game's com.mojang folder, so minecraftWorlds,
-    /// resource_packs, behavior_packs and Screenshots live directly under it
-    /// (GDK layouts nest it deeper, which the root search below covers).
+    /// and resource/behavior packs. Where they live depends on the layout
+    /// (UWP: packageData itself is com.mojang; GDK: worlds/screenshots under
+    /// packageData\Users\<account id>\games\com.mojang, packs under
+    /// Users\Shared), so all roots are aggregated for reading and imports
+    /// are routed by InstallationDataPaths.
     /// </summary>
     public partial class InstallationDataScreen : Page
     {
         private readonly BLInstallation _installation;
         private readonly InstallationDataTab _initialTab;
-        private string _comMojangRoot;
+        private string _packageData;
         private bool _busy;
 
         private readonly ObservableCollection<WorldEntry> _worlds = new();
@@ -124,32 +125,42 @@ namespace BedrockLauncher.Pages.Play.Installations
 
         // ---------- paths ----------
 
-        private string ResolveComMojangRoot()
+        private string PackageData
         {
-            if (_comMojangRoot != null) return _comMojangRoot;
-            string packageData = MainDataModel.Default.FilePaths.GetInstallationPackageDataPath(
-                Properties.LauncherSettings.Default.CurrentProfileUUID, _installation.DirectoryName_Full);
-            if (string.IsNullOrEmpty(packageData))
-                throw new InvalidOperationException(Text("Feature2_NoDataFolder",
-                    "The data folder of this installation could not be found."));
-
-            string[] candidates =
+            get
             {
-                packageData,
-                Path.Combine(packageData, "games", "com.mojang"),
-                Path.Combine(packageData, "LocalState", "games", "com.mojang"),
-                Path.Combine(packageData, "Users", "Shared", "games", "com.mojang"),
-            };
-            string[] markers = { "minecraftWorlds", "resource_packs", "behavior_packs", "Screenshots" };
-            _comMojangRoot = candidates.FirstOrDefault(c =>
-                markers.Any(m => Directory.Exists(Path.Combine(c, m)))) ?? packageData;
-            return _comMojangRoot;
+                if (_packageData != null) return _packageData;
+                _packageData = MainDataModel.Default.FilePaths.GetInstallationPackageDataPath(
+                    Properties.LauncherSettings.Default.CurrentProfileUUID, _installation.DirectoryName_Full);
+                if (string.IsNullOrEmpty(_packageData))
+                    throw new InvalidOperationException(Text("Feature2_NoDataFolder",
+                        "The data folder of this installation could not be found."));
+                return _packageData;
+            }
         }
 
-        private string WorldsFolder => Path.Combine(ResolveComMojangRoot(), "minecraftWorlds");
-        private string ScreenshotsFolder => Path.Combine(ResolveComMojangRoot(), "Screenshots");
-        private string ResourcePacksFolder => Path.Combine(ResolveComMojangRoot(), "resource_packs");
-        private string BehaviorPacksFolder => Path.Combine(ResolveComMojangRoot(), "behavior_packs");
+        private BedrockLauncher.UpdateProcessor.Enums.PackageType? PackageType =>
+            _installation.Version?.PackageType;
+
+        // Reading aggregates every com.mojang root (each GDK account, Shared,
+        // UWP-direct); writing/opening routes to the root the game reads.
+        private List<string> WorldsFolders =>
+            InstallationDataPaths.ExistingSubfolders(PackageData, InstallationDataPaths.WorldsFolderName);
+        private List<string> ScreenshotsFolders =>
+            InstallationDataPaths.ExistingSubfolders(PackageData, InstallationDataPaths.ScreenshotsFolderName);
+        private List<string> ResourcePacksFolders =>
+            InstallationDataPaths.ExistingSubfolders(PackageData, InstallationDataPaths.ResourcePacksFolderName);
+        private List<string> BehaviorPacksFolders =>
+            InstallationDataPaths.ExistingSubfolders(PackageData, InstallationDataPaths.BehaviorPacksFolderName);
+
+        private string WorldsFolder => InstallationDataPaths.SubfolderForWrite(
+            PackageData, InstallationDataPaths.WorldsFolderName, PackageType);
+        private string ScreenshotsFolder => InstallationDataPaths.SubfolderForWrite(
+            PackageData, InstallationDataPaths.ScreenshotsFolderName, PackageType);
+        private string ResourcePacksFolder => InstallationDataPaths.SubfolderForWrite(
+            PackageData, InstallationDataPaths.ResourcePacksFolderName, PackageType);
+        private string BehaviorPacksFolder => InstallationDataPaths.SubfolderForWrite(
+            PackageData, InstallationDataPaths.BehaviorPacksFolderName, PackageType);
 
         private static bool IsGameRunning() =>
             Process.GetProcessesByName(Constants.MINECRAFT_PROCESS_NAME).Length > 0;
@@ -226,13 +237,16 @@ namespace BedrockLauncher.Pages.Play.Installations
 
         private async Task LoadWorldsAsync()
         {
-            string folder = WorldsFolder;
+            var folders = WorldsFolders;
             var entries = await Task.Run(() =>
             {
                 var list = new List<WorldEntry>();
-                if (!Directory.Exists(folder)) return list;
-                foreach (string dir in Directory.EnumerateDirectories(folder))
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (string dir in folders
+                             .Where(Directory.Exists)
+                             .SelectMany(f => Directory.EnumerateDirectories(f)))
                 {
+                    if (!seen.Add(dir)) continue;
                     string name = Path.GetFileName(dir);
                     try
                     {
@@ -422,7 +436,7 @@ namespace BedrockLauncher.Pages.Play.Installations
             SetBusy(true);
             try
             {
-                string worldsFolder = WorldsFolder;
+                string worldsFolder = Path.GetDirectoryName(world.Path);
                 await Task.Run(() => DeleteChildDirectory(worldsFolder, world.Path));
                 await LoadWorldsAsync();
                 SetStatus(Format("Feature2_World_DeleteDone", "Deleted {0}.", world.Name));
@@ -453,14 +467,17 @@ namespace BedrockLauncher.Pages.Play.Installations
 
         private async Task LoadScreenshotsAsync()
         {
-            string folder = ScreenshotsFolder;
+            var folders = ScreenshotsFolders;
             var files = await Task.Run(() =>
             {
-                if (!Directory.Exists(folder)) return new List<FileInfo>();
-                return new DirectoryInfo(folder)
-                    .EnumerateFiles()
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                return folders
+                    .Where(Directory.Exists)
+                    .SelectMany(f => new DirectoryInfo(f)
+                        .EnumerateFiles("*", SearchOption.AllDirectories))
                     .Where(f => new[] { ".png", ".jpg", ".jpeg", ".bmp" }
                         .Contains(f.Extension.ToLowerInvariant()))
+                    .Where(f => seen.Add(f.FullName))
                     .OrderByDescending(f => f.LastWriteTime)
                     .ToList();
             });
@@ -532,8 +549,12 @@ namespace BedrockLauncher.Pages.Play.Installations
 
         private async Task LoadPacksAsync()
         {
-            var resource = await Task.Run(() => ReadPacks(ResourcePacksFolder));
-            var behavior = await Task.Run(() => ReadPacks(BehaviorPacksFolder));
+            var resourceFolders = ResourcePacksFolders;
+            var behaviorFolders = BehaviorPacksFolders;
+            var resource = await Task.Run(() =>
+                resourceFolders.SelectMany(ReadPacks).ToList());
+            var behavior = await Task.Run(() =>
+                behaviorFolders.SelectMany(ReadPacks).ToList());
             _resourcePacks.Clear();
             foreach (var pack in resource) _resourcePacks.Add(pack);
             _behaviorPacks.Clear();

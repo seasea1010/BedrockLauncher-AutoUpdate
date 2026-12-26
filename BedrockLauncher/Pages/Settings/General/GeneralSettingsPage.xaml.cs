@@ -18,6 +18,7 @@ namespace BedrockLauncher.Pages.Settings.General
 
         private bool TEMP_PortableModeState;
         private string TEMP_FixedDirectoryState = string.Empty;
+        private bool _pathStateInitialized;
 
         public GeneralSettingsPage()
         {
@@ -37,20 +38,31 @@ namespace BedrockLauncher.Pages.Settings.General
 
         private async Task RunBackup(Button button, UpdateProcessor.Enums.VersionType type)
         {
-            button.IsEnabled = false;
+            // SetCurrentValue keeps the AllowEditing binding alive;
+            // assigning IsEnabled directly would destroy it, leaving the
+            // button permanently enabled during later progress states.
+            button.SetCurrentValue(Button.IsEnabledProperty, false);
             try
             {
                 await UiFeedback.RunGuarded(
                     () => Handlers.SaveDataRecoveryHandler.BackupAsync(type),
                     "セーブデータのバックアップ", "Backing up save data");
             }
-            finally { button.IsEnabled = true; }
+            finally { button.SetCurrentValue(Button.IsEnabledProperty, true); }
         }
 
         private void Page_Loaded(object sender, RoutedEventArgs e)
         {
-            TEMP_PortableModeState = Properties.LauncherSettings.Default.PortableMode;
-            TEMP_FixedDirectoryState = Properties.LauncherSettings.Default.FixedDirectory;
+            // Initialize the pending path state once. Loaded fires on
+            // every visit to this tab; re-reading the saved settings
+            // each time silently discarded a portable-mode/path change
+            // the user had made but not yet applied with Restart.
+            if (!_pathStateInitialized)
+            {
+                _pathStateInitialized = true;
+                TEMP_PortableModeState = Properties.LauncherSettings.Default.PortableMode;
+                TEMP_FixedDirectoryState = Properties.LauncherSettings.Default.FixedDirectory;
+            }
 
             portableModeCheckBox.IsChecked = TEMP_PortableModeState;
 
@@ -210,9 +222,12 @@ namespace BedrockLauncher.Pages.Settings.General
 
         private void BrowseForDirectory()
         {
+            string initial = StorageDirectoryTextBox.Text;
+            if (string.IsNullOrWhiteSpace(initial) || !Directory.Exists(initial))
+                initial = MainDataModel.Default.FilePaths.DefaultLocation;
             FolderBrowserDialog dialog = new FolderBrowserDialog()
             {
-                InitialFolder = StorageDirectoryTextBox.Text
+                InitialFolder = initial
             };
             if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
             {

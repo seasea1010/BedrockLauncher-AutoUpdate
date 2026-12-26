@@ -39,6 +39,15 @@ namespace BedrockLauncher.Handlers
         [ModuleInitializer]
         internal static void Register()
         {
+            // Hardware acceleration must be set before the first window is
+            // created; nothing read the saved toggle at startup before, so
+            // "applies on next launch" never actually applied.
+            try
+            {
+                RenderOptions.ProcessRenderMode = GetBool("hwAccel", true)
+                    ? RenderMode.Default : RenderMode.SoftwareOnly;
+            }
+            catch (Exception ex) { Trace.WriteLine("hwAccel apply failed: " + ex.Message); }
             void Reg(string ja, string en, string dja, string den, Action run) =>
                 ToolboxRegistry.Register("本家機能", "Official launcher", ja, en, dja, den, run);
             Reg("新着情報（What's New）", "What's New", "このバージョンの変更点", "Changes in this version", () => ShowWhatsNew(true));
@@ -107,11 +116,20 @@ namespace BedrockLauncher.Handlers
                     var root = JToken.Parse(File.ReadAllText(path));
                     var items = (root as JArray) ?? (root["items"] as JArray) ?? new JArray();
                     foreach (var item in items.OfType<JObject>().Take(50))
+                    {
+                        // The notification centre writes {Time, Text, Key};
+                        // reading only lowercase keys showed every entry
+                        // as an empty "—" row.
+                        string text = (string)item["Text"] ?? (string)item["text"] ??
+                                      (string)item["title"] ?? (string)item["message"];
+                        if (string.IsNullOrWhiteSpace(text)) continue;
                         rows.Add(new ToolboxUi.Row
                         {
-                            Title = (string)item["title"] ?? (string)item["text"] ?? (string)item["message"] ?? "—",
-                            Subtitle = (string)item["time"] ?? (string)item["date"] ?? (string)item["body"] ?? "",
+                            Title = text,
+                            Subtitle = (string)item["Time"] ?? (string)item["time"] ??
+                                       (string)item["date"] ?? (string)item["body"] ?? "",
                         });
+                    }
                 }
             }
             catch (Exception ex) { ToolboxUi.Error(L("受信トレイの読み込みに失敗しました。", "Could not load the inbox."), ex); return; }
@@ -139,7 +157,14 @@ namespace BedrockLauncher.Handlers
                             if (File.Exists(manifest))
                             {
                                 var j = JObject.Parse(File.ReadAllText(manifest));
-                                name = (string)j["header"]?["name"] ?? name;
+                                string manifestName = (string)j["header"]?["name"];
+                                // Manifest names are often language keys
+                                // ("pack.name"); showing the raw key is
+                                // meaningless, keep the folder name then.
+                                if (!string.IsNullOrWhiteSpace(manifestName) &&
+                                    !(manifestName.Contains(".") &&
+                                      !manifestName.Contains(" ")))
+                                    name = manifestName;
                             }
                         }
                         catch { }
@@ -147,7 +172,7 @@ namespace BedrockLauncher.Handlers
                         rows.Add(new ToolboxUi.Row
                         {
                             Title = name,
-                            Subtitle = owner.Display,
+                            Subtitle = owner.Display + "\n" + captured,
                             ButtonText = L("フォルダーを開く", "Open folder"),
                             OnButton = () => Process.Start(new ProcessStartInfo("explorer.exe", "\"" + captured + "\"") { UseShellExecute = true }),
                         });
@@ -162,10 +187,47 @@ namespace BedrockLauncher.Handlers
         }
 
         // ---------- Settings / magnified / controller ----------
+        private static FrameworkElement _magnifyParent;
         private static void ApplyMagnified()
         {
             if (_root == null) return;
-            _root.LayoutTransform = Magnified ? new ScaleTransform(1.25, 1.25) : Transform.Identity;
+            var parent = _root.Parent as FrameworkElement;
+            if (parent != null && !ReferenceEquals(parent, _magnifyParent))
+            {
+                if (_magnifyParent != null)
+                    _magnifyParent.SizeChanged -= OnMagnifyParentSizeChanged;
+                _magnifyParent = parent;
+                _magnifyParent.SizeChanged += OnMagnifyParentSizeChanged;
+            }
+            if (Magnified)
+            {
+                // ScaleTransform alone enlarges the desired size past the
+                // window and clips the right/bottom edges. Lay the root
+                // out at 1/1.25 of the parent size so the scaled result
+                // exactly fills the window.
+                _root.LayoutTransform = new ScaleTransform(1.25, 1.25);
+                if (parent != null && parent.ActualWidth > 0)
+                {
+                    _root.Width = parent.ActualWidth / 1.25;
+                    _root.Height = parent.ActualHeight / 1.25;
+                }
+            }
+            else
+            {
+                _root.LayoutTransform = Transform.Identity;
+                _root.Width = double.NaN;
+                _root.Height = double.NaN;
+            }
+        }
+
+        private static void OnMagnifyParentSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (Magnified && _root != null && _magnifyParent != null &&
+                _magnifyParent.ActualWidth > 0)
+            {
+                _root.Width = _magnifyParent.ActualWidth / 1.25;
+                _root.Height = _magnifyParent.ActualHeight / 1.25;
+            }
         }
 
         private static void ShowSettings()
@@ -177,9 +239,12 @@ namespace BedrockLauncher.Handlers
                     Toggle(L("拡大表示モード", "Magnified mode"), Magnified, v => { Magnified = v; ApplyMagnified(); }),
                     Toggle(L("コントローラー操作", "Controller navigation"), ControllerNav, v => { ControllerNav = v; StartController(); }),
                     Toggle(L("ゲーム実行中もランチャーを開いたまま", "Keep launcher open while playing"), s.KeepLauncherOpen, v => { s.KeepLauncherOpen = v; s.Save(); }),
-                    Toggle(L("アニメーション", "Animations"), !s.DisableAnimations, v => { s.DisableAnimations = !v; s.AnimatePageTransitions = v; s.Save(); }),
-                    new ToolboxUi.Row { Title = L("ハードウェアアクセラレーション", "Hardware acceleration"), Subtitle = L("切替は再起動後。描画が乱れる時だけオフに。", "Applies after restart. Turn off only if rendering glitches."), ButtonText = GetBool("hwAccel", true) ? "ON" : "OFF",
-                        OnButton = () => { bool v = !GetBool("hwAccel", true); SetBool("hwAccel", v); RenderOptions.ProcessRenderMode = v ? RenderMode.Default : RenderMode.SoftwareOnly; ToolboxUi.Info(L("次回起動から反映されます。", "Applies on next launch.")); } },
+                    Toggle(L("アニメーション", "Animations"), !s.DisableAnimations && s.AnimatePageTransitions, v => { s.DisableAnimations = !v; s.AnimatePageTransitions = v; s.Save(); }),
+                    new ToolboxUi.Row { Title = L("ハードウェアアクセラレーション", "Hardware acceleration"),
+                        Subtitle = (GetBool("hwAccel", true) ? "ON" : "OFF") + " · " +
+                            L("切替は再起動後。描画が乱れる時だけオフに。", "Applies after restart. Turn off only if rendering glitches."),
+                        ButtonText = GetBool("hwAccel", true) ? L("オフにする", "Turn off") : L("オンにする", "Turn on"),
+                        OnButton = () => { bool v = !GetBool("hwAccel", true); SetBool("hwAccel", v); ToolboxUi.Info(L("次回起動から反映されます。", "Applies on next launch.")); } },
                 });
         }
 
@@ -188,7 +253,10 @@ namespace BedrockLauncher.Handlers
             Title = title,
             Subtitle = value ? "ON" : "OFF",
             ButtonText = value ? L("オフにする", "Turn off") : L("オンにする", "Turn on"),
-            OnButton = () => { set(!value); ShowSettings(); },
+            // ShowList rebuilds rows from the factory after OnButton, so
+            // the toggle updates in place. Re-opening ShowSettings() here
+            // stacked a duplicate window and left the old one stale.
+            OnButton = () => set(!value),
         };
 
         // XInput polling: D-pad/stick = focus move, A = activate, B = Esc.
@@ -206,14 +274,26 @@ namespace BedrockLauncher.Handlers
                 _padTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
                 _padTimer.Tick += (_, __) => PollPad();
             }
-            if (ControllerNav) _padTimer.Start(); else _padTimer.Stop();
+            if (ControllerNav) _padTimer.Start();
+            else { _padTimer.Stop(); _prevButtons = 0; }
         }
 
         private static void PollPad()
         {
             try
             {
-                if (XInputGetState(0, out var st) != 0) return;
+                if (XInputGetState(0, out var st) != 0)
+                {
+                    _prevButtons = 0;
+                    return;
+                }
+                // Never drive the UI while another app is in front:
+                // pressing A in a game must not click launcher buttons.
+                bool anyActive = false;
+                if (Application.Current != null)
+                    foreach (Window w in Application.Current.Windows)
+                        if (w.IsActive) { anyActive = true; break; }
+                if (!anyActive) { _prevButtons = st.Buttons; return; }
                 ushort pressed = (ushort)(st.Buttons & ~_prevButtons);
                 _prevButtons = st.Buttons;
                 var focused = Keyboard.FocusedElement as UIElement;
@@ -233,8 +313,13 @@ namespace BedrockLauncher.Handlers
                     if (focused is Button b) b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     else if (focused is System.Windows.Controls.Primitives.ToggleButton t) t.IsChecked = !(t.IsChecked ?? false);
                 }
-                if ((pressed & 0x2000) != 0) // B
-                    Keyboard.Focus(_root);
+                if ((pressed & 0x2000) != 0) // B = Esc: close overlay first
+                {
+                    if (MainViewModel.Default.OverlayFrame_Content != null)
+                        MainViewModel.Default.SetOverlayFrame(null);
+                    else
+                        Keyboard.Focus(_root);
+                }
             }
             catch (DllNotFoundException) { _padTimer.Stop(); }
             catch (Exception ex) { Trace.WriteLine("Controller poll failed: " + ex.Message); }

@@ -9,18 +9,17 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Documents;
-using System.Windows.Forms;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Navigation;
 using System.Windows.Shapes;
+using OpenFileDialog = System.Windows.Forms.OpenFileDialog;
 
 namespace BedrockLauncher.Pages.Settings.Versions
 {
     public partial class VersionsPage : Page
     {
-        private bool hasInitalized = false;
         public VersionsPage()
         {
             this.DataContext = MainDataModel.Default;
@@ -49,22 +48,24 @@ namespace BedrockLauncher.Pages.Settings.Versions
 
         private async void PageHost_Loaded(object sender, RoutedEventArgs e)
         {
-            if (!hasInitalized)
-            {
-                if (MainDataModel.Default.Versions.Count == 0)
-                    await UiFeedback.RunGuarded(() => Task.Run(Program.OnApplicationRefresh),
-                        "バージョン一覧の取得", "Loading the version list");
+            // Refresh on every visit (sizes / newly added versions), and
+            // retry the initial load when the list is still empty: a
+            // one-shot flag used to leave a failed first load showing
+            // the empty panel forever.
+            if (MainDataModel.Default.Versions.Count == 0)
+                await UiFeedback.RunGuarded(() => Task.Run(Program.OnApplicationRefresh),
+                    "バージョン一覧の取得", "Loading the version list");
 
-                foreach (var ver in MainDataModel.Default.Versions) ver.UpdateFolderSize();
-                RefreshVersionsList(sender, e);
-                hasInitalized = true;
-            }
+            foreach (var ver in MainDataModel.Default.Versions) ver.UpdateFolderSize();
+            RefreshVersionsList(sender, e);
         }
 
         private async void RefreshButton_Click(object sender, RoutedEventArgs e)
         {
-            RefreshButton.IsEnabled = false;
-            AddButton.IsEnabled = false;
+            // SetCurrentValue: direct assignment would destroy the
+            // IsVersionsUpdating binding on these buttons.
+            RefreshButton.SetCurrentValue(Button.IsEnabledProperty, false);
+            AddButton.SetCurrentValue(Button.IsEnabledProperty, false);
             try
             {
                 await UiFeedback.RunGuarded(async () =>
@@ -76,8 +77,8 @@ namespace BedrockLauncher.Pages.Settings.Versions
             }
             finally
             {
-                RefreshButton.IsEnabled = true;
-                AddButton.IsEnabled = true;
+                RefreshButton.SetCurrentValue(Button.IsEnabledProperty, true);
+                AddButton.SetCurrentValue(Button.IsEnabledProperty, true);
             }
         }
 
@@ -93,7 +94,8 @@ namespace BedrockLauncher.Pages.Settings.Versions
             if (ofd.ShowDialog() == System.Windows.Forms.DialogResult.OK)
             {
                 string fileToImport = ofd.FileName;
-                AddButton.IsEnabled = false;
+                AddButton.SetCurrentValue(Button.IsEnabledProperty, false);
+                RefreshButton.SetCurrentValue(Button.IsEnabledProperty, false);
                 try
                 {
                     await UiFeedback.RunGuarded(async () =>
@@ -104,7 +106,11 @@ namespace BedrockLauncher.Pages.Settings.Versions
                         RefreshVersionsList(sender, e);
                     }, "パッケージの取り込み", "Importing the package");
                 }
-                finally { AddButton.IsEnabled = true; }
+                finally
+                {
+                    AddButton.SetCurrentValue(Button.IsEnabledProperty, true);
+                    RefreshButton.SetCurrentValue(Button.IsEnabledProperty, true);
+                }
             }
         }
     }

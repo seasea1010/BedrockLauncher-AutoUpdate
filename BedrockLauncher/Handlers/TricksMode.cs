@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using BedrockLauncher.Pages;
 using Newtonsoft.Json.Linq;
 
@@ -29,8 +30,7 @@ namespace BedrockLauncher.Handlers
     /// </summary>
     internal static class TricksMode
     {
-        private static bool Ja =>
-            CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ja";
+        private static bool Ja => UiFeedback.IsJapanese;
         private static string T(string ja, string en) => Ja ? ja : en;
 
         private static string StatePath =>
@@ -38,6 +38,11 @@ namespace BedrockLauncher.Handlers
 
         private static TricksOverlay _overlay;
         private static TextBlock _toggleState;
+        private static Button _toggleButton;
+        private static Page _page;
+        private static Border _toggleHost;
+        private static DispatcherTimer _seasonTimer;
+        private static bool? _hostInSeason;
         private static bool _enabled;
         private static bool _attached;
 
@@ -58,50 +63,107 @@ namespace BedrockLauncher.Handlers
 
         public static void Attach(Page page, Grid rootGrid, Border toggleHost)
         {
-            if (_attached || page == null || rootGrid == null) return;
+            if (page == null || rootGrid == null) return;
+            if (_attached && ReferenceEquals(page, _page)) return;
             try
             {
+                if (_attached)
+                {
+                    if (_overlay?.Parent is Panel oldParent)
+                        oldParent.Children.Remove(_overlay);
+                    if (_toggleHost != null)
+                    {
+                        _toggleHost.Child = null;
+                        _toggleHost.Visibility = Visibility.Visible;
+                    }
+                    _seasonTimer?.Stop();
+                    _attached = false;
+                }
+                _page = page;
+                _toggleHost = toggleHost;
+                _hostInSeason = null;
                 _enabled = LoadEnabled();
 
                 _overlay = new TricksOverlay { IsHitTestVisible = false };
-                Grid.SetColumn(_overlay, 0);
-                Grid.SetColumnSpan(_overlay, Math.Max(1, rootGrid.ColumnDefinitions.Count));
-                // Just below Winter's overlay (900); seasons never overlap.
+                // Content column only, like Winter: pumpkins and the
+                // enderman must not drift over the sidebar buttons.
+                Grid.SetColumn(_overlay,
+                    Math.Max(0, rootGrid.ColumnDefinitions.Count - 1));
                 Panel.SetZIndex(_overlay, 899);
                 rootGrid.Children.Add(_overlay);
-
-                if (toggleHost != null)
-                {
-                    if (InSeason)
-                        toggleHost.Child = BuildToggleButton(page);
-                    else
-                        toggleHost.Visibility = Visibility.Collapsed;
-                }
 
                 // The enderman vanishes at the first input, like the
                 // official launcher. Input is never consumed.
                 page.PreviewMouseMove += (s, e) =>
                 {
-                    if (Enabled) _overlay.OnInput();
+                    if (ReferenceEquals(page, _page) && Enabled)
+                        _overlay.OnInput();
                 };
                 page.PreviewMouseDown += (s, e) =>
                 {
-                    if (Enabled) _overlay.OnInput();
+                    if (ReferenceEquals(page, _page) && Enabled)
+                        _overlay.OnInput();
                 };
                 page.PreviewKeyDown += (s, e) =>
                 {
-                    if (Enabled) _overlay.OnInput();
+                    if (ReferenceEquals(page, _page) && Enabled)
+                        _overlay.OnInput();
                 };
-                page.Unloaded += (s, e) => _overlay.Stop();
+                page.Loaded += (s, e) =>
+                {
+                    if (!ReferenceEquals(page, _page)) return;
+                    ApplySeasonState(forceOverlay: true);
+                    _seasonTimer?.Start();
+                };
+                page.Unloaded += (s, e) =>
+                {
+                    if (!ReferenceEquals(page, _page)) return;
+                    _overlay.Stop();
+                    _seasonTimer?.Stop();
+                };
+                _seasonTimer = new DispatcherTimer
+                {
+                    Interval = TimeSpan.FromSeconds(5)
+                };
+                _seasonTimer.Tick += (s, e) =>
+                {
+                    if (!ReferenceEquals(page, _page)) return;
+                    ApplySeasonState();
+                    if (Enabled) _overlay.InvalidateVisual();
+                };
+                _seasonTimer.Start();
 
-                _overlay.SetEnabled(Enabled, page);
-                RefreshToggleText();
+                ApplySeasonState(forceOverlay: true);
                 _attached = true;
             }
             catch (Exception ex)
             {
                 Trace.WriteLine("TricksMode attach failed: " + ex);
             }
+        }
+
+        private static void ApplySeasonState(bool forceOverlay = false)
+        {
+            if (_toggleHost != null && _hostInSeason != InSeason)
+            {
+                _hostInSeason = InSeason;
+                if (InSeason)
+                {
+                    _toggleHost.Visibility = Visibility.Visible;
+                    _toggleHost.Child = BuildToggleButton(_page);
+                }
+                else
+                {
+                    _toggleHost.Child = null;
+                    _toggleButton = null;
+                    _toggleState = null;
+                    _toggleHost.Visibility = Visibility.Collapsed;
+                }
+            }
+            if (_overlay != null &&
+                (forceOverlay || _overlay.EnabledState != Enabled))
+                _overlay.SetEnabled(Enabled, _page);
+            RefreshToggleText();
         }
 
         private static Button BuildToggleButton(Page page)
@@ -155,12 +217,13 @@ namespace BedrockLauncher.Handlers
                 button.BorderBrush = border;
             button.Click += (s, e) =>
             {
-                if (!InSeason) return;
+                if (!InSeason) { ApplySeasonState(); return; }
                 _enabled = !_enabled;
-                SaveEnabled();
+                if (!SaveEnabled()) _enabled = !_enabled;
                 _overlay.SetEnabled(Enabled, page);
                 RefreshToggleText();
             };
+            _toggleButton = button;
             return button;
         }
 
@@ -168,6 +231,10 @@ namespace BedrockLauncher.Handlers
         {
             if (_toggleState != null)
                 _toggleState.Text = _enabled ? T("オン", "On") : T("オフ", "Off");
+            if (_toggleButton != null)
+                _toggleButton.ToolTip = T(
+                    "ハロウィンの装飾（ジャック・オ・ランタンとエンダーマン）。入力するとエンダーマンは消えるよ",
+                    "Halloween decorations (jack-o'-lanterns and an enderman). Any input makes the enderman vanish");
         }
 
         private static bool LoadEnabled()
@@ -188,7 +255,7 @@ namespace BedrockLauncher.Handlers
             return true;
         }
 
-        private static void SaveEnabled()
+        private static bool SaveEnabled()
         {
             try
             {
@@ -198,6 +265,7 @@ namespace BedrockLauncher.Handlers
                     new JObject { ["enabled"] = _enabled }.ToString());
                 if (File.Exists(StatePath)) File.Replace(tmp, StatePath, null);
                 else File.Move(tmp, StatePath);
+                return true;
             }
             catch (Exception ex)
             {
@@ -205,6 +273,7 @@ namespace BedrockLauncher.Handlers
                 UiFeedback.Warn(
                     "Tricksの設定を保存できなかったよ: " + ex.Message,
                     "Could not save the Tricks setting: " + ex.Message);
+                return false;
             }
         }
     }
@@ -276,6 +345,8 @@ namespace BedrockLauncher.Handlers
             }
         }
 
+        public bool EnabledState => _enabled;
+
         public void SetEnabled(bool enabled, Page page)
         {
             _page = page;
@@ -311,7 +382,7 @@ namespace BedrockLauncher.Handlers
 
         private void Start()
         {
-            if (_rendering || AnimationsDisabled) return;
+            if (_rendering) return; // loop stays alive; stepping is gated
             _lastFrame = TimeSpan.Zero;
             CompositionTarget.Rendering += OnRendering;
             _rendering = true;
@@ -330,6 +401,7 @@ namespace BedrockLauncher.Handlers
             if (dt < 1.0 / 32) return;
             _lastFrame = args.RenderingTime;
             dt = Math.Min(dt, 0.1);
+            if (AnimationsDisabled) return;
 
             var window = _page != null ? Window.GetWindow(_page) : null;
             if (!IsVisible || (window != null &&
@@ -370,8 +442,18 @@ namespace BedrockLauncher.Handlers
                     _endermanLeaving = false;
                     _endermanAlpha = 0;
                     _endermanScale = 0.8 + _random.NextDouble() * 0.5;
-                    _endermanX = width * (0.18 + _random.NextDouble() * 0.64);
-                    _endermanY = height * (0.35 + _random.NextDouble() * 0.4);
+                    // Keep the whole figure (about 216*scale tall,
+                    // ground at Y+130*scale) inside the content area
+                    // instead of clipping its legs/head at the edges.
+                    double halfW = 60 * _endermanScale;
+                    _endermanX = Math.Min(Math.Max(
+                        width * (0.18 + _random.NextDouble() * 0.64),
+                        halfW), Math.Max(halfW, width - halfW));
+                    double ground = height * (0.55 + _random.NextDouble() * 0.35);
+                    ground = Math.Min(ground, height - 8);
+                    ground = Math.Max(ground,
+                        Math.Min(height - 8, 224 * _endermanScale));
+                    _endermanY = ground - 130 * _endermanScale;
                     _endermanTimer = 14 + _random.NextDouble() * 10;
                 }
             }
@@ -443,8 +525,8 @@ namespace BedrockLauncher.Handlers
             if (AnimationsDisabled)
             {
                 // Static pumpkins resting in the bottom corners only.
-                DrawPumpkin(dc, 42, ActualHeight - 34, 30, 0, time);
-                DrawPumpkin(dc, ActualWidth - 42, ActualHeight - 34, 30, 0, time);
+                DrawPumpkin(dc, 42, ActualHeight - 92, 30, 0, time);
+                DrawPumpkin(dc, ActualWidth - 42, ActualHeight - 92, 30, 0, time);
                 return;
             }
 

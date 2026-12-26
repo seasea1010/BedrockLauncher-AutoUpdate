@@ -389,8 +389,7 @@ namespace BedrockLauncher.Handlers
         private static Action _effectCleanup;
         private static int _melodyPlaying;
 
-        private static bool IsJapanese =>
-            CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ja";
+        private static bool IsJapanese => Pages.UiFeedback.IsJapanese;
 
         private static string StateFilePath =>
             IOPath.Combine(AppContext.BaseDirectory, "data", "eastereggs.json");
@@ -479,6 +478,21 @@ namespace BedrockLauncher.Handlers
                     // asleep never counts toward the idle eggs.
                     Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
                     _powerHookRegistered = true;
+                }
+
+                // Date/time/launch checks right away as well: waiting
+                // 3 seconds missed e.g. a 23:59 launch's time egg.
+                // Toasts queue safely until the main window is active,
+                // and every check is idempotent, so the delayed pass
+                // below (which also hooks the window) can repeat them.
+                try
+                {
+                    CheckLaunchMilestones();
+                    CheckDateTimeEggs();
+                }
+                catch (Exception ex)
+                {
+                    Trace.WriteLine("EasterEggs immediate startup check failed: " + ex.Message);
                 }
 
                 // Startup checks after the main window has a chance to appear.
@@ -1098,7 +1112,11 @@ namespace BedrockLauncher.Handlers
                     return;
                 }
 
-                if (IsInPasswordBox(e.OriginalSource)) return;
+                if (IsInPasswordBox(e.OriginalSource))
+                {
+                    _shiftPresses.Clear();
+                    return;
+                }
 
                 bool inText = IsInTextInput(e.OriginalSource);
 
@@ -1108,10 +1126,12 @@ namespace BedrockLauncher.Handlers
                     _lastTypedUtc = DateTime.UtcNow;
                     CheckTypedBufferForKeyword();
                 }
-                else if ((key == Key.Enter || key == Key.Tab) &&
-                         _pendingKeywordEgg != null)
+                else if (key == Key.Enter || key == Key.Tab)
                 {
-                    ConfirmPendingKeyword();
+                    // Focus is about to move: a half-typed fragment must
+                    // not combine with text typed in the next field.
+                    if (_pendingKeywordEgg != null) ConfirmPendingKeyword();
+                    _typedBuffer = string.Empty;
                 }
 
                 // Key sequences only count plain, unmodified presses
@@ -1539,6 +1559,16 @@ namespace BedrockLauncher.Handlers
         {
             try
             {
+                bool animationsDisabled = false;
+                try
+                {
+                    animationsDisabled = Properties.LauncherSettings
+                        .Default.DisableAnimations;
+                }
+                catch { /* default to animated */ }
+                if (animationsDisabled && eggId != "kw-music" &&
+                    eggId != "kw-fireworks")
+                    return;
                 switch (eggId)
                 {
                     case "seq-konami":
@@ -1571,7 +1601,7 @@ namespace BedrockLauncher.Handlers
                         ConfettiEffect();
                         break;
                     case "kw-fireworks":
-                        ConfettiEffect();
+                        if (!animationsDisabled) ConfettiEffect();
                         MelodyEffect();
                         break;
                     case "kw-mirror":
@@ -1833,11 +1863,15 @@ namespace BedrockLauncher.Handlers
 
         private static void ColorCycleEffect(Color[] colors)
         {
-            var window = GetMainWindow();
-            if (window == null || _effectRunning) return;
+            // Cycle the content grid's background, not the window's:
+            // the grid fills the window, so the old window-background
+            // cycle was completely hidden behind it (rainbow/disco
+            // appeared to do nothing).
+            var content = MainContent() as Panel;
+            if (content == null || _effectRunning) return;
             _effectRunning = true;
             object originalBackground =
-                window.ReadLocalValue(Control.BackgroundProperty);
+                content.ReadLocalValue(Panel.BackgroundProperty);
             int index = 0;
             var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
             var stopTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.2) };
@@ -1849,7 +1883,7 @@ namespace BedrockLauncher.Handlers
                 if (_effectCleanup == cleanup) _effectCleanup = null;
                 try
                 {
-                    RestoreLocalValue(window, Control.BackgroundProperty,
+                    RestoreLocalValue(content, Panel.BackgroundProperty,
                                       originalBackground);
                 }
                 finally
@@ -1862,7 +1896,7 @@ namespace BedrockLauncher.Handlers
             {
                 try
                 {
-                    window.Background =
+                    content.Background =
                         new SolidColorBrush(colors[index++ % colors.Length]);
                 }
                 catch (Exception ex)

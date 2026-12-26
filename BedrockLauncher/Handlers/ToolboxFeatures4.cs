@@ -68,7 +68,7 @@ namespace BedrockLauncher.Handlers
 
         // ---------- shared helpers ----------
 
-        private static bool Ja => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ja";
+        private static bool Ja => ExtraL10n.Ja;
         private static string L(string ja, string en) => Ja ? ja : en;
 
         private static void Guard(Action body)
@@ -104,6 +104,10 @@ namespace BedrockLauncher.Handlers
             window.ResizeMode = ResizeMode.NoResize;
             var root = new StackPanel { Margin = new Thickness(16) };
             root.Children.Add(ToolboxUi.Label(status));
+            root.Children.Add(ToolboxUi.Label(
+                L("この窓を閉じても処理は続きます。", "Closing this window does not stop the work."),
+                12, brush: ToolboxUi.MutedBrush));
+            ToolboxUi.SuppressEscClose(window);
             root.Children.Add(new ProgressBar { IsIndeterminate = true, Height = 18 });
             window.Content = root;
             window.Show();
@@ -123,6 +127,7 @@ namespace BedrockLauncher.Handlers
                         Subtitle = w.Owner.Display + "  •  " +
                                    w.LastWrite.ToString("yyyy-MM-dd HH:mm") + "\n" + w.Folder,
                         ButtonText = L("選択", "Select"),
+                        CloseOnButton = true,
                         OnButton = () => Guard(() => onPick(w)),
                     }).ToList(),
                 "ワールドが見つかりません。先にマイクラでワールドを作るか、起動構成のデータを確認してください。",
@@ -192,10 +197,18 @@ namespace BedrockLauncher.Handlers
                         brush: ToolboxUi.MutedBrush));
                     return;
                 }
-                foreach (var group in backups.GroupBy(b => b.WorldName).OrderBy(g => g.Key))
+                // Group by the actual world folder: same-named worlds in
+                // different installations are different worlds, and
+                // merging them made generation counts (and pruning) lie.
+                foreach (var group in backups
+                             .GroupBy(b => (b.WorldFolder ?? "") + "|" + b.WorldName)
+                             .OrderBy(g => g.First().WorldName))
                 {
                     panel.Children.Add(ToolboxUi.Label(
-                        group.Key + L($"（{group.Count()} 世代）", $" ({group.Count()} generations)"),
+                        group.First().WorldName +
+                        L($"（{group.Count()} 世代）", $" ({group.Count()} generations)") +
+                        (string.IsNullOrEmpty(group.First().OwnerDisplay)
+                            ? "" : "  ·  " + group.First().OwnerDisplay),
                         14, bold: true));
                     foreach (var backup in group.OrderByDescending(b => b.Created))
                     {
@@ -311,6 +324,11 @@ namespace BedrockLauncher.Handlers
 
         private static async Task<string> CreateWorldBackupAsync(ToolboxUi.WorldRef world, bool notify, bool prune = true)
         {
+            if (notify && IsGameRunning() && !ToolboxUi.Confirm(L(
+                    "Minecraft が起動中です。開いているワールドのバックアップは一部ファイルが欠ける可能性があります。続けますか？",
+                    "Minecraft is running. Backing up an open world may miss some files. Continue?")))
+                throw new OperationCanceledException(
+                    L("バックアップをキャンセルしました。", "Backup cancelled."));
             if (!Directory.Exists(world.Folder))
                 throw new DirectoryNotFoundException(
                     L("ワールドフォルダーが見つかりません: ", "World folder not found: ") + world.Folder);
@@ -332,7 +350,9 @@ namespace BedrockLauncher.Handlers
                     {
                         using (var archive = ZipFile.Open(tempPath, ZipArchiveMode.Create))
                         {
-                            skipped = ToolboxUi.AddDirectoryToZip(archive, world.Folder, "");
+                            skipped = ToolboxUi.AddDirectoryToZip(archive, world.Folder, "",
+                                rel => rel.Equals(BackupInfoEntry,
+                                    StringComparison.OrdinalIgnoreCase));
                             var infoEntry = archive.CreateEntry(BackupInfoEntry, CompressionLevel.Optimal);
                             using (var writer = new StreamWriter(infoEntry.Open(), Encoding.UTF8))
                             {
@@ -351,11 +371,14 @@ namespace BedrockLauncher.Handlers
                     }
                 }));
 
-            if (prune) PruneWorldBackups(safeName);
+            int pruned = prune ? PruneWorldBackups(world) : 0;
             if (notify)
             {
                 string message = L("バックアップを作成しました:\n", "Backup created:\n") + zipPath +
                                  "\n" + ToolboxUi.FormatSize(new FileInfo(zipPath).Length);
+                if (pruned > 0)
+                    message += L($"\n世代上限のため古いバックアップを {pruned} 件削除しました。",
+                                 $"\nRemoved {pruned} old backup(s) beyond the generation limit.");
                 if (skipped > 0)
                     message += L($"\n\n注意: ロック中などで {skipped} 件のファイルを入れられませんでした。ゲームを終了してから作り直すと確実です。",
                                  $"\n\nNote: {skipped} file(s) could not be included (locked, etc.). Close the game and back up again to be safe.");
@@ -364,19 +387,28 @@ namespace BedrockLauncher.Handlers
             return zipPath;
         }
 
-        private static void PruneWorldBackups(string safeWorldName)
+        private static int PruneWorldBackups(ToolboxUi.WorldRef world)
         {
+            int deleted = 0;
             try
             {
                 int keep = Math.Clamp(Properties.LauncherSettings.Default.AutoBackupGenerations, 1, 10);
+                // Only this world's own backups: matching by display name
+                // deleted backups of a different same-named world.
                 var mine = ListWorldBackups()
-                    .Where(b => ToolboxUi.SafeFileName(b.WorldName) == safeWorldName)
+                    .Where(b => !string.IsNullOrEmpty(b.WorldFolder) &&
+                                string.Equals(
+                                    Path.GetFullPath(b.WorldFolder).TrimEnd(
+                                        Path.DirectorySeparatorChar),
+                                    Path.GetFullPath(world.Folder).TrimEnd(
+                                        Path.DirectorySeparatorChar),
+                                    StringComparison.OrdinalIgnoreCase))
                     .OrderByDescending(b => b.Created)
                     .Skip(keep)
                     .ToList();
                 foreach (var old in mine)
                 {
-                    try { File.Delete(old.ZipPath); }
+                    try { File.Delete(old.ZipPath); deleted++; }
                     catch (Exception ex)
                     {
                         Trace.WriteLine("Could not prune world backup " + old.ZipPath + ": " + ex.Message);
@@ -387,6 +419,7 @@ namespace BedrockLauncher.Handlers
             {
                 Trace.WriteLine("World backup pruning failed: " + ex.Message);
             }
+            return deleted;
         }
 
         private static bool IsWorldsChildFolder(string folder)
@@ -405,6 +438,25 @@ namespace BedrockLauncher.Handlers
             catch { return false; }
         }
 
+        /// <summary>
+        /// The minecraftWorlds folder new worlds must be written to for this
+        /// installation: the active GDK account root (Users\<id>), Shared
+        /// when signed out, or packageData itself on UWP. Null when a GDK
+        /// installation has never run (no account folder to write to yet;
+        /// writing to Shared would hide the world once signed in).
+        /// </summary>
+        private static string WorldsWriteFolder(ToolboxUi.InstallationRef installation)
+        {
+            if (string.IsNullOrEmpty(installation?.PackageData)) return null;
+            var packageType = installation.Installation?.Version?.PackageType;
+            if (packageType == BedrockLauncher.UpdateProcessor.Enums.PackageType.GDK &&
+                InstallationDataPaths.FindRoots(installation.PackageData).Count == 0)
+                return null;
+            return InstallationDataPaths.SubfolderForWrite(
+                installation.PackageData, InstallationDataPaths.WorldsFolderName,
+                packageType);
+        }
+
         private static async Task RestoreWorldBackupAsync(WorldBackupInfo backup)
         {
             if (!EnsureGameNotRunning("復元する", "restoring")) return;
@@ -421,18 +473,12 @@ namespace BedrockLauncher.Handlers
             if (string.IsNullOrEmpty(targetFolder) ||
                 !Directory.Exists(Path.GetDirectoryName(targetFolder)))
             {
-                // Original location is gone: let the user pick an installation.
-                var installations = ToolboxUi.AllInstallations();
-                string worldsDir = null;
-                foreach (var installation in installations)
-                {
-                    foreach (string comMojang in ToolboxUi.FindComMojangFolders(installation.PackageData))
-                    {
-                        worldsDir = Path.Combine(comMojang, "minecraftWorlds");
-                        break;
-                    }
-                    if (worldsDir != null) break;
-                }
+                // Original location is gone: restore into the active
+                // account's worlds folder of an installation that has data
+                // (the confirmation below shows the exact destination).
+                string worldsDir = ToolboxUi.AllInstallations()
+                    .Select(WorldsWriteFolder)
+                    .FirstOrDefault(d => d != null);
                 if (worldsDir == null)
                 {
                     ToolboxUi.Error(L(
@@ -447,6 +493,10 @@ namespace BedrockLauncher.Handlers
                     targetFolder = Path.Combine(worldsDir, ToolboxUi.SafeFileName(backup.WorldName) + " (" + i + ")");
             }
 
+            if (File.Exists(targetFolder))
+                throw new IOException(L(
+                    "復元先に同名のファイルがあります: ", "A file exists at the destination: ")
+                    + targetFolder);
             bool exists = Directory.Exists(targetFolder);
             if (!ToolboxUi.Confirm(L(
                     "「" + backup.WorldName + "」を " + backup.Created.ToString("yyyy-MM-dd HH:mm:ss") +
@@ -557,12 +607,23 @@ namespace BedrockLauncher.Handlers
             public byte[] TrailingBytes;      // bytes after the declared payload (preserved)
 
             public NbtTag Find(string name) =>
-                (Root.Value as List<NbtTag>)?.FirstOrDefault(t => t.Name == name);
+                // Last wins, matching how the game reads duplicate tags.
+                (Root.Value as List<NbtTag>)?.LastOrDefault(t => t.Name == name);
 
             public T? Get<T>(string name) where T : struct
             {
                 var tag = Find(name);
                 if (tag?.Value is T value) return value;
+                // Numeric tags are sometimes stored as a different width
+                // (byte/short instead of int); convert instead of
+                // reporting the value as missing.
+                try
+                {
+                    if (tag?.Value is sbyte or short or int or long or float or double)
+                        return (T)Convert.ChangeType(tag.Value, typeof(T),
+                            CultureInfo.InvariantCulture);
+                }
+                catch { }
                 return null;
             }
 
@@ -571,14 +632,18 @@ namespace BedrockLauncher.Handlers
             public void Set(string name, byte type, object value)
             {
                 var children = (List<NbtTag>)Root.Value;
-                var tag = children.FirstOrDefault(t => t.Name == name);
-                if (tag == null)
+                // Update every duplicate so no stale copy survives.
+                var tags = children.Where(t => t.Name == name).ToList();
+                if (tags.Count == 0)
                 {
-                    tag = new NbtTag { Name = name };
-                    children.Add(tag);
+                    tags.Add(new NbtTag { Name = name });
+                    children.Add(tags[0]);
                 }
-                tag.Type = type;
-                tag.Value = value;
+                foreach (var tag in tags)
+                {
+                    tag.Type = type;
+                    tag.Value = value;
+                }
             }
         }
 
@@ -603,8 +668,12 @@ namespace BedrockLauncher.Handlers
                     throw new InvalidDataException(L(
                         $"level.dat のルートが compound タグではありません（type={root.Type}）。Bedrock版の level.dat ではない可能性があります。",
                         $"level.dat root is not a compound tag (type={root.Type}); this may not be a Bedrock level.dat."));
-                byte[] trailing = bytes.Length > 8 + declaredLength
-                    ? bytes.Skip(8 + declaredLength).ToArray()
+                // Bytes after the root compound (inside or beyond the
+                // declared payload) are preserved on rewrite instead of
+                // being silently dropped.
+                long consumed = 8 + stream.Position;
+                byte[] trailing = bytes.Length > consumed
+                    ? bytes.Skip((int)consumed).ToArray()
                     : Array.Empty<byte>();
                 return new LevelDat
                 {
@@ -625,16 +694,20 @@ namespace BedrockLauncher.Handlers
             return Encoding.UTF8.GetString(data);
         }
 
-        private static NbtTag ReadNamedTag(BinaryReader reader)
+        private static NbtTag ReadNamedTag(BinaryReader reader, int depth = 0)
         {
             byte type = reader.ReadByte();
             if (type == 0) return new NbtTag { Type = 0 };
             string name = ReadNbtString(reader);
-            return new NbtTag { Type = type, Name = name, Value = ReadPayload(reader, type) };
+            return new NbtTag { Type = type, Name = name, Value = ReadPayload(reader, type, depth) };
         }
 
-        private static object ReadPayload(BinaryReader reader, byte type)
+        private static object ReadPayload(BinaryReader reader, byte type, int depth = 0)
         {
+            if (depth > 64)
+                throw new InvalidDataException(L(
+                    "level.dat のNBTが深すぎます（壊れている可能性）。",
+                    "level.dat NBT is nested too deeply (possibly corrupt)."));
             switch (type)
             {
                 case 1: return reader.ReadSByte();
@@ -655,29 +728,32 @@ namespace BedrockLauncher.Handlers
                 case 9:
                     byte elementType = reader.ReadByte();
                     int count = reader.ReadInt32();
-                    if (count < 0) throw new InvalidDataException("Negative list length in level.dat.");
+                    if (count < 0 || count > reader.BaseStream.Length)
+                        throw new InvalidDataException("Implausible list length in level.dat.");
                     var list = new NbtList { ElementType = elementType };
                     for (int i = 0; i < count; i++)
-                        list.Items.Add(elementType == 0 ? null : ReadPayload(reader, elementType));
+                        list.Items.Add(elementType == 0 ? null : ReadPayload(reader, elementType, depth + 1));
                     return list;
                 case 10:
                     var children = new List<NbtTag>();
                     while (true)
                     {
-                        var child = ReadNamedTag(reader);
+                        var child = ReadNamedTag(reader, depth + 1);
                         if (child.Type == 0) break;
                         children.Add(child);
                     }
                     return children;
                 case 11:
                     int intCount = reader.ReadInt32();
-                    if (intCount < 0) throw new InvalidDataException("Negative int-array length in level.dat.");
+                    if (intCount < 0 || intCount > reader.BaseStream.Length / 4)
+                        throw new InvalidDataException("Implausible int-array length in level.dat.");
                     var ints = new int[intCount];
                     for (int i = 0; i < intCount; i++) ints[i] = reader.ReadInt32();
                     return ints;
                 case 12:
                     int longCount = reader.ReadInt32();
-                    if (longCount < 0) throw new InvalidDataException("Negative long-array length in level.dat.");
+                    if (longCount < 0 || longCount > reader.BaseStream.Length / 8)
+                        throw new InvalidDataException("Implausible long-array length in level.dat.");
                     var longs = new long[longCount];
                     for (int i = 0; i < longCount; i++) longs[i] = reader.ReadInt64();
                     return longs;
@@ -928,6 +1004,12 @@ namespace BedrockLauncher.Handlers
                     return;
                 }
                 long? newSeed = seed;
+                if (string.IsNullOrWhiteSpace(seedBox.Text) && seed.HasValue)
+                {
+                    ToolboxUi.Error(L("シード値を空にはできません（元の値を入れてください）。",
+                                      "The seed cannot be cleared; enter a value."));
+                    return;
+                }
                 if (!string.IsNullOrWhiteSpace(seedBox.Text))
                 {
                     if (!long.TryParse(seedBox.Text.Trim(), NumberStyles.Integer,
@@ -962,11 +1044,19 @@ namespace BedrockLauncher.Handlers
 
                 // Re-parse right before writing so we never overwrite newer data.
                 var fresh = ParseLevelDat(levelDatPath);
-                if (newGameType.HasValue) fresh.Set("GameType", 3, newGameType.Value);
-                if (newDifficulty.HasValue) fresh.Set("Difficulty", 3, newDifficulty.Value);
-                fresh.Set("cheatsEnabled", 1, (sbyte)(newCheats ? 1 : 0));
-                fresh.Set("LevelName", 8, newName);
-                if (newSeed.HasValue) fresh.Set("RandomSeed", 4, newSeed.Value);
+                // Write only fields the user actually changed, so a newer
+                // level.dat (game ran meanwhile) is not overwritten with
+                // stale values for untouched fields.
+                if (newGameType.HasValue && newGameType != gameType)
+                    fresh.Set("GameType", 3, newGameType.Value);
+                if (newDifficulty.HasValue && newDifficulty != difficulty)
+                    fresh.Set("Difficulty", 3, newDifficulty.Value);
+                if (newCheats != (cheats.HasValue && cheats.Value != 0) || cheats.HasValue)
+                    fresh.Set("cheatsEnabled", 1, (sbyte)(newCheats ? 1 : 0));
+                if (newName != level.GetString("LevelName"))
+                    fresh.Set("LevelName", 8, newName);
+                if (newSeed.HasValue && newSeed != seed)
+                    fresh.Set("RandomSeed", 4, newSeed.Value);
                 byte[] serialized = SerializeLevelDat(fresh);
 
                 string backupPath = levelDatPath + ".bak";
@@ -993,7 +1083,8 @@ namespace BedrockLauncher.Handlers
                 // Keep levelname.txt in sync with the new name.
                 try
                 {
-                    File.WriteAllText(Path.Combine(world.Folder, "levelname.txt"), newName, Encoding.UTF8);
+                    File.WriteAllText(Path.Combine(world.Folder, "levelname.txt"), newName,
+                        new UTF8Encoding(false));
                 }
                 catch (Exception ex)
                 {
@@ -1020,22 +1111,46 @@ namespace BedrockLauncher.Handlers
         {
             PickWorld(L("プレイヤーデータ一覧", "Player data list"),
                 L("プレイヤーデータを見るワールドを選んでください", "Choose a world"),
-                ShowPlayerData);
+                world => _ = ToolboxUi.GuardAsync(
+                    "プレイヤーデータの読み取りに失敗しました。",
+                    "Failed to read player data.",
+                    async () =>
+                    {
+                        // Scanning LevelDB files can take a while on big
+                        // worlds; do it off the UI thread with progress.
+                        await RunWithProgressAsync(
+                            L("プレイヤーデータ一覧", "Player data list"),
+                            L("dbフォルダーを調べています…", "Scanning the db folder…"),
+                            () => Task.Run(() =>
+                            {
+                                var rows = BuildPlayerDataRows(world, out string error);
+                                Application.Current.Dispatcher.BeginInvoke(new Action(() =>
+                                {
+                                    if (error != null) ToolboxUi.Error(error);
+                                    else ToolboxUi.ShowList(
+                                        L("プレイヤーデータ: ", "Player data: ") + world.Name,
+                                        world.Name + "  •  " + world.Owner.Display,
+                                        () => rows);
+                                }));
+                            }));
+                    }));
         }
 
-        private static void ShowPlayerData(ToolboxUi.WorldRef world)
+        private static List<ToolboxUi.Row> BuildPlayerDataRows(
+            ToolboxUi.WorldRef world, out string error)
         {
+            error = null;
             string dbFolder = Path.Combine(world.Folder, "db");
             var rows = new List<ToolboxUi.Row>();
 
             if (!Directory.Exists(dbFolder))
             {
-                ToolboxUi.Error(L(
+                error = L(
                     "db フォルダーがありません:\n" + dbFolder +
                     "\n\nこのワールドはまだ一度も開かれていないか、データが欠けています。",
                     "No db folder:\n" + dbFolder +
-                    "\n\nThis world may never have been opened, or its data is missing."));
-                return;
+                    "\n\nThis world may never have been opened, or its data is missing.");
+                return rows;
             }
 
             // Scan LevelDB files for player keys. Bedrock stores the local
@@ -1082,7 +1197,9 @@ namespace BedrockLauncher.Handlers
                                    L("\n※ プレイヤー名はワールド内に保存されていないため、IDのみ表示しています。",
                                      "\nNote: player names are not stored in the world, so only the ID is shown."),
                         ButtonText = L("IDをコピー", "Copy ID"),
-                        OnButton = () => ToolboxUi.CopyToClipboard(key),
+                        OnButton = () => ToolboxUi.CopyToClipboard(
+                            key.StartsWith("player_", StringComparison.OrdinalIgnoreCase)
+                                ? key.Substring("player_".Length) : key),
                     });
                 }
             }
@@ -1092,7 +1209,10 @@ namespace BedrockLauncher.Handlers
             {
                 string extraPath = Path.Combine(world.Folder, extra);
                 if (!Directory.Exists(extraPath)) continue;
-                foreach (string file in Directory.EnumerateFiles(extraPath))
+                string[] extraFiles;
+                try { extraFiles = Directory.GetFiles(extraPath); }
+                catch { continue; }
+                foreach (string file in extraFiles)
                 {
                     var info = new FileInfo(file);
                     rows.Add(new ToolboxUi.Row
@@ -1121,10 +1241,7 @@ namespace BedrockLauncher.Handlers
                 });
             }
 
-            ToolboxUi.ShowList(
-                L("プレイヤーデータ: ", "Player data: ") + world.Name,
-                world.Name + "  •  " + world.Owner.Display,
-                () => rows);
+            return rows;
         }
 
         private static void ScanForPlayerKeys(string path, SortedSet<string> found)
@@ -1223,6 +1340,10 @@ namespace BedrockLauncher.Handlers
 
         private static async Task ExportMcWorldAsync(ToolboxUi.WorldRef world)
         {
+            if (IsGameRunning() && !ToolboxUi.Confirm(L(
+                    "Minecraft が起動中です。開いているワールドの書き出しは一部ファイルが欠ける可能性があります。続けますか？",
+                    "Minecraft is running. Exporting an open world may miss some files. Continue?")))
+                return;
             if (!File.Exists(Path.Combine(world.Folder, "level.dat")))
             {
                 ToolboxUi.Error(L(
@@ -1318,15 +1439,15 @@ namespace BedrockLauncher.Handlers
             if (string.IsNullOrEmpty(levelName))
                 levelName = Path.GetFileNameWithoutExtension(mcworldPath);
 
-            // Pick the destination installation (one with a worlds folder).
+            // One destination per installation: its active account's worlds
+            // folder (GDK Users\<id>), not every root — importing into
+            // Users\Shared would hide the world from a signed-in player.
             var destinations = new List<(string Display, string WorldsDir)>();
             foreach (var installation in ToolboxUi.AllInstallations())
             {
-                foreach (string comMojang in ToolboxUi.FindComMojangFolders(installation.PackageData))
-                {
-                    destinations.Add((installation.Display,
-                        Path.Combine(comMojang, "minecraftWorlds")));
-                }
+                string worldsDir = WorldsWriteFolder(installation);
+                if (worldsDir != null)
+                    destinations.Add((installation.Display, worldsDir));
             }
             if (destinations.Count == 0)
             {
@@ -1430,6 +1551,7 @@ namespace BedrockLauncher.Handlers
                     Title = d.Display,
                     Subtitle = d.WorldsDir,
                     ButtonText = L("ここに取り込む", "Import here"),
+                    CloseOnButton = true,
                     OnButton = () => DoImport(d.WorldsDir),
                 }).ToList());
         }
@@ -1515,7 +1637,8 @@ namespace BedrockLauncher.Handlers
                     Error("levelname.txt を読み取れません: " + ex.Message,
                           "levelname.txt cannot be read: " + ex.Message);
                 }
-                if (text.Length == 0)
+                if (text.Length == 0 && items.All(i => i.Level != "ERROR" ||
+                        !i.Message.Contains("levelname.txt")))
                     Warn("levelname.txt が空です。", "levelname.txt is empty.");
                 else if (level != null && level.GetString("LevelName") != null &&
                          !text.Equals(level.GetString("LevelName"), StringComparison.Ordinal))
@@ -1573,7 +1696,14 @@ namespace BedrockLauncher.Handlers
                 try
                 {
                     string json = File.ReadAllText(packPath).Trim();
-                    if (json.Length == 0 || !(json.StartsWith("[") && json.EndsWith("]")))
+                    bool isArray = false;
+                    try
+                    {
+                        isArray = Newtonsoft.Json.Linq.JToken.Parse(json)
+                            is Newtonsoft.Json.Linq.JArray;
+                    }
+                    catch { isArray = false; }
+                    if (!isArray)
                         Warn(packFile + " の形式が怪しいです（JSON配列ではありません）。",
                              packFile + " looks malformed (not a JSON array).");
                     else
@@ -1631,6 +1761,9 @@ namespace BedrockLauncher.Handlers
                             Title = w.Name + "  —  " + HealthSummary(items),
                             Subtitle = w.Owner.Display + "\n" + w.Folder,
                             ButtonText = L("詳細", "Details"),
+                            // Re-running the whole health check for every
+                            // world after opening details froze the UI.
+                            NoRefresh = true,
                             OnButton = () => ToolboxUi.ShowList(
                                 L("点検結果: ", "Check result: ") + w.Name,
                                 w.Name + "  —  " + HealthSummary(items),

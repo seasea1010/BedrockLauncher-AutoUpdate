@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using BedrockLauncher.Pages;
 using Newtonsoft.Json.Linq;
 
@@ -23,8 +24,7 @@ namespace BedrockLauncher.Handlers
     /// </summary>
     internal static class AnniversaryMode
     {
-        private static bool Ja =>
-            CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ja";
+        private static bool Ja => UiFeedback.IsJapanese;
         private static string T(string ja, string en) => Ja ? ja : en;
 
         private static string StatePath =>
@@ -32,6 +32,11 @@ namespace BedrockLauncher.Handlers
 
         private static AnniversaryOverlay _overlay;
         private static TextBlock _toggleState;
+        private static Button _toggleButton;
+        private static Page _page;
+        private static Border _toggleHost;
+        private static DispatcherTimer _seasonTimer;
+        private static bool? _hostInSeason;
         private static Button _boxButton;
         private static TextBlock _boxText;
         private static bool _enabled = true;
@@ -54,41 +59,98 @@ namespace BedrockLauncher.Handlers
 
         public static void Attach(Page page, Grid rootGrid, Border toggleHost)
         {
-            if (_attached || page == null || rootGrid == null) return;
+            if (page == null || rootGrid == null) return;
+            if (_attached && ReferenceEquals(page, _page)) return;
             try
             {
+                if (_attached)
+                {
+                    if (_overlay?.Parent is Panel oldParent)
+                        oldParent.Children.Remove(_overlay);
+                    if (_toggleHost != null)
+                    {
+                        _toggleHost.Child = null;
+                        _toggleHost.Visibility = Visibility.Visible;
+                    }
+                    _seasonTimer?.Stop();
+                    _attached = false;
+                }
+                _page = page;
+                _toggleHost = toggleHost;
+                _hostInSeason = null;
                 LoadState();
 
                 _overlay = new AnniversaryOverlay { IsHitTestVisible = false };
-                Grid.SetColumn(_overlay, 0);
-                Grid.SetColumnSpan(_overlay, Math.Max(1, rootGrid.ColumnDefinitions.Count));
+                // Content column only: garlands/confetti must not cover
+                // the sidebar profile/navigation buttons.
+                Grid.SetColumn(_overlay,
+                    Math.Max(0, rootGrid.ColumnDefinitions.Count - 1));
                 Panel.SetZIndex(_overlay, 897);
                 rootGrid.Children.Add(_overlay);
 
-                if (toggleHost != null)
+                page.Loaded += (s, e) =>
                 {
-                    if (InSeason)
-                    {
-                        var stack = new StackPanel();
-                        stack.Children.Add(BuildToggleButton(page));
-                        stack.Children.Add(BuildBoxButton(page));
-                        toggleHost.Child = stack;
-                    }
-                    else
-                    {
-                        toggleHost.Visibility = Visibility.Collapsed;
-                    }
-                }
+                    if (!ReferenceEquals(page, _page)) return;
+                    ApplySeasonState(forceOverlay: true);
+                    _seasonTimer?.Start();
+                };
+                page.Unloaded += (s, e) =>
+                {
+                    if (!ReferenceEquals(page, _page)) return;
+                    _overlay.Stop();
+                    _seasonTimer?.Stop();
+                };
+                // Season end/start and the daily box rolling over at
+                // midnight both need a periodic refresh while the
+                // launcher stays open.
+                _seasonTimer = new DispatcherTimer
+                {
+                    Interval = TimeSpan.FromSeconds(5)
+                };
+                _seasonTimer.Tick += (s, e) =>
+                {
+                    if (!ReferenceEquals(page, _page)) return;
+                    ApplySeasonState();
+                    if (Enabled) _overlay.InvalidateVisual();
+                };
+                _seasonTimer.Start();
 
-                page.Unloaded += (s, e) => _overlay.Stop();
-                _overlay.SetEnabled(Enabled, page);
-                RefreshTexts();
+                ApplySeasonState(forceOverlay: true);
                 _attached = true;
             }
             catch (Exception ex)
             {
                 Trace.WriteLine("AnniversaryMode attach failed: " + ex);
             }
+        }
+
+        private static void ApplySeasonState(bool forceOverlay = false)
+        {
+            if (_toggleHost != null && _hostInSeason != InSeason)
+            {
+                _hostInSeason = InSeason;
+                if (InSeason)
+                {
+                    _toggleHost.Visibility = Visibility.Visible;
+                    var stack = new StackPanel();
+                    stack.Children.Add(BuildToggleButton(_page));
+                    stack.Children.Add(BuildBoxButton(_page));
+                    _toggleHost.Child = stack;
+                }
+                else
+                {
+                    _toggleHost.Child = null;
+                    _toggleButton = null;
+                    _toggleState = null;
+                    _boxButton = null;
+                    _boxText = null;
+                    _toggleHost.Visibility = Visibility.Collapsed;
+                }
+            }
+            if (_overlay != null &&
+                (forceOverlay || _overlay.EnabledState != Enabled))
+                _overlay.SetEnabled(Enabled, _page);
+            RefreshTexts();
         }
 
         private static Button BuildToggleButton(Page page)
@@ -142,12 +204,13 @@ namespace BedrockLauncher.Handlers
                 button.BorderBrush = border;
             button.Click += (s, e) =>
             {
-                if (!InSeason) return;
+                if (!InSeason) { ApplySeasonState(); return; }
                 _enabled = !_enabled;
-                SaveState();
+                if (!SaveState()) _enabled = !_enabled;
                 _overlay.SetEnabled(Enabled, page);
                 RefreshTexts();
             };
+            _toggleButton = button;
             return button;
         }
 
@@ -185,7 +248,7 @@ namespace BedrockLauncher.Handlers
 
         private static void OpenBox()
         {
-            if (!InSeason) return;
+            if (!InSeason) { ApplySeasonState(); return; }
             var treat = DailyTreats[
                 DateTime.Now.DayOfYear % DailyTreats.Length];
             if (BoxOpenedToday)
@@ -196,25 +259,40 @@ namespace BedrockLauncher.Handlers
                 return;
             }
             _lastOpenedDate = DateTime.Now.ToString("yyyy-MM-dd");
-            SaveState();
+            bool saved = SaveState(warn: false);
             RefreshTexts();
             _overlay.BurstConfetti();
+            // One dialog even when saving failed: the box stays open
+            // for this session, and the note says it may reopen after
+            // a restart instead of stacking a warning under the treat.
             UiFeedback.Info(
-                "🎁 日替わりボックスを開けた！\n\n" + treat.Item1,
-                "🎁 You opened the daily box!\n\n" + treat.Item2);
+                "日替わりボックスを開けた！\n\n" + treat.Item1 +
+                (saved ? "" : "\n\n（開封状態を保存できなかったので、再起動するとまた開けられるかも）"),
+                "You opened the daily box!\n\n" + treat.Item2 +
+                (saved ? "" : "\n\n(Could not save the opened state, so it may be openable again after a restart.)"));
         }
 
         private static void RefreshTexts()
         {
             if (_toggleState != null)
                 _toggleState.Text = _enabled ? T("オン", "On") : T("オフ", "Off");
+            if (_toggleButton != null)
+                _toggleButton.ToolTip = T(
+                    "周年装飾（ガーランドと紙吹雪）。5/15〜5/29だけ。オフでも日替わりボックスは開けられるよ",
+                    "Anniversary decorations (garlands and confetti). May 15-29 only. The daily box stays available while decorations are off");
             if (_boxText != null)
                 _boxText.Text = BoxOpenedToday
-                    ? T("🎁 今日のボックス（開封済み）", "🎁 Today's box (opened)")
-                    : T("🎁 今日のボックスを開ける", "🎁 Open today's box");
+                    ? T("今日のボックス（開封済み）", "Today's box (opened)")
+                    : T("今日のボックスを開ける", "Open today's box");
+            // The daily box is separate from the decorations: turning
+            // the garlands off must not silently take the box away.
             if (_boxButton != null)
-                _boxButton.Visibility = _enabled
-                    ? Visibility.Visible : Visibility.Collapsed;
+            {
+                _boxButton.Visibility = Visibility.Visible;
+                _boxButton.ToolTip = T(
+                    "1日1回開けられる日替わりボックス",
+                    "A daily box you can open once a day");
+            }
         }
 
         // Small daily treats: achievement hints and trivia, JA/EN.
@@ -267,7 +345,7 @@ namespace BedrockLauncher.Handlers
             }
         }
 
-        private static void SaveState()
+        private static bool SaveState(bool warn = true)
         {
             try
             {
@@ -280,13 +358,16 @@ namespace BedrockLauncher.Handlers
                 }.ToString());
                 if (File.Exists(StatePath)) File.Replace(tmp, StatePath, null);
                 else File.Move(tmp, StatePath);
+                return true;
             }
             catch (Exception ex)
             {
                 Trace.WriteLine("AnniversaryMode state save failed: " + ex);
-                UiFeedback.Warn(
-                    "周年モードの設定を保存できなかったよ: " + ex.Message,
-                    "Could not save the anniversary setting: " + ex.Message);
+                if (warn)
+                    UiFeedback.Warn(
+                        "周年モードの設定を保存できなかったよ: " + ex.Message,
+                        "Could not save the anniversary setting: " + ex.Message);
+                return false;
             }
         }
     }
@@ -328,6 +409,8 @@ namespace BedrockLauncher.Handlers
             }
         }
 
+        public bool EnabledState => _enabled;
+
         public void SetEnabled(bool enabled, Page page)
         {
             _page = page;
@@ -346,6 +429,8 @@ namespace BedrockLauncher.Handlers
         {
             if (!_enabled || AnimationsDisabled) return;
             double width = ActualWidth, height = ActualHeight;
+            if (width <= 0 || height <= 0) return;
+            Start();
             for (int i = 0; i < 90 && _confetti.Count < 260; i++)
             {
                 double angle = -Math.PI / 2 + (_random.NextDouble() - 0.5) * 1.6;
@@ -377,7 +462,7 @@ namespace BedrockLauncher.Handlers
 
         private void Start()
         {
-            if (_rendering || AnimationsDisabled) return;
+            if (_rendering) return; // loop stays alive; stepping is gated
             _lastFrame = TimeSpan.Zero;
             CompositionTarget.Rendering += OnRendering;
             _rendering = true;
@@ -396,6 +481,7 @@ namespace BedrockLauncher.Handlers
             if (dt < 1.0 / 32) return;
             _lastFrame = args.RenderingTime;
             dt = Math.Min(dt, 0.1);
+            if (AnimationsDisabled) return;
 
             var window = _page != null ? Window.GetWindow(_page) : null;
             if (!IsVisible || (window != null &&
@@ -473,7 +559,9 @@ namespace BedrockLauncher.Handlers
             // Two sagging swags of triangular bunting across the top.
             for (int row = 0; row < 2; row++)
             {
-                double topY = 2 + row * 26;
+                // Below the 84px tab header, over the hero area,
+                // so flags do not cover the tab labels.
+                double topY = 88 + row * 26;
                 double sag = 34 + row * 10;
                 int swags = Math.Max(2, (int)(width / 340));
                 double swagW = width / swags;

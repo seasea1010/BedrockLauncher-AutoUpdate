@@ -26,7 +26,12 @@ namespace BedrockLauncher.Pages.Toolbox
             string query = ToolboxUi.Prompt(title,
                 L("検索語を入力してください（コピーしてニュース画面を開きます）",
                   "Search term (copied, then the news page opens)"));
-            if (string.IsNullOrWhiteSpace(query)) return;
+            if (query == null) return;
+            if (string.IsNullOrWhiteSpace(query))
+            {
+                ToolboxUi.Info(L("検索語が空です。", "The search term is empty."), title);
+                return;
+            }
             // Honest limitation: news items live inside the news page's own
             // view models and are not exposed for filtering from outside, so
             // this copies the term and jumps to the news page instead of
@@ -106,12 +111,12 @@ namespace BedrockLauncher.Pages.Toolbox
                 ("CPU", (cpu ?? L("不明", "Unknown")) +
                     string.Format(L(" ／ {0} スレッド", " / {0} threads"), Environment.ProcessorCount)),
                 (L("メモリ", "Memory"), totalMemory > 0
-                    ? ToolboxUi.FormatSize(totalMemory) + L("（利用可能量）", " (available)")
+                    ? ToolboxUi.FormatSize(totalMemory) +
+                      L("（.NETが使える上限の目安）", " (.NET memory limit, approx.)")
                     : L("不明", "Unknown")),
                 ("GPU", gpu ?? L("不明", "Unknown")),
                 (".NET", Environment.Version.ToString()),
-                (L("ランチャー", "Launcher"),
-                    Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "?"),
+                (L("ランチャー", "Launcher"), App.Version),
                 (L("データフォルダー", "Data folder"),
                     MainDataModel.Default.FilePaths.CurrentLocation),
                 (L("バージョン置き場", "Versions folder"),
@@ -181,7 +186,7 @@ namespace BedrockLauncher.Pages.Toolbox
                 summary.AppendLine();
                 summary.AppendLine("Note: settings.json itself and any tokens are intentionally excluded.");
 
-                string temp = target + ".tmp";
+                string temp = target + ".tmp-" + Guid.NewGuid().ToString("N");
                 int skipped = 0, files = 0;
                 try
                 {
@@ -207,8 +212,8 @@ namespace BedrockLauncher.Pages.Toolbox
                             catch { skipped++; }
                         }
                     }
-                    if (File.Exists(target)) File.Delete(target);
-                    File.Move(temp, target);
+                    if (File.Exists(target)) File.Replace(temp, target, null);
+                    else File.Move(temp, target);
                 }
                 finally
                 {
@@ -234,7 +239,8 @@ namespace BedrockLauncher.Pages.Toolbox
             }
             var cutoff = DateTime.Now.AddDays(-30);
             var targets = new List<FileInfo>();
-            foreach (string path in Directory.EnumerateFiles(folder, "*.log"))
+            foreach (string path in Directory.EnumerateFiles(
+                         folder, "*.log", SearchOption.AllDirectories))
             {
                 try
                 {
@@ -299,16 +305,23 @@ namespace BedrockLauncher.Pages.Toolbox
             var buttons = new StackPanel { Orientation = Orientation.Horizontal };
             buttons.Children.Add(ToolboxUi.MakeButton(L("計算", "Calculate"), () =>
             {
-                if (!TryParseLong(xBox.Text, out long x) || !TryParseLong(zBox.Text, out long z))
+                // Player coordinates are decimal; accept them and floor.
+                if (!double.TryParse((xBox.Text ?? "").Trim(),
+                        NumberStyles.Float, CultureInfo.InvariantCulture, out double xd) ||
+                    !double.TryParse((zBox.Text ?? "").Trim(),
+                        NumberStyles.Float, CultureInfo.InvariantCulture, out double zd) ||
+                    double.IsNaN(xd) || double.IsNaN(zd) ||
+                    double.IsInfinity(xd) || double.IsInfinity(zd))
                 {
-                    result.Text = L("XとZに整数を入力してください。", "Enter integers for X and Z.");
+                    result.Text = L("XとZに数値を入力してください。", "Enter numbers for X and Z.");
                     return;
                 }
+                long x = (long)Math.Floor(xd), z = (long)Math.Floor(zd);
                 long chunkX = FloorDiv(x, 16), chunkZ = FloorDiv(z, 16);
                 long regionX = FloorDiv(x, 512), regionZ = FloorDiv(z, 512);
                 result.Text = string.Format(
-                    L("チャンク座標: ({0}, {1})\nチャンク内位置: ({2}, {3})\nリージョン座標: ({4}, {5})\nリージョンファイル名の目安: r.{4}.{5}.mca",
-                      "Chunk: ({0}, {1})\nPosition in chunk: ({2}, {3})\nRegion: ({4}, {5})\nRegion file: r.{4}.{5}.mca"),
+                    L("チャンク座標: ({0}, {1})\nチャンク内位置: ({2}, {3})\nリージョン座標（512ブロック単位）: ({4}, {5})\n※統合版はLevelDB保存で、Java版の r.{4}.{5}.mca ファイルはありません",
+                      "Chunk: ({0}, {1})\nPosition in chunk: ({2}, {3})\nRegion (512-block units): ({4}, {5})\nBedrock uses LevelDB; there is no Java-style r.{4}.{5}.mca file"),
                     chunkX, chunkZ, x - chunkX * 16, z - chunkZ * 16, regionX, regionZ);
             }, accent: true));
             buttons.Children.Add(ToolboxUi.MakeButton(L("結果をコピー", "Copy result"), () =>
@@ -362,7 +375,7 @@ namespace BedrockLauncher.Pages.Toolbox
             {
                 if (!TryParseLong(levelBox.Text, out long level) || level < 0 || level > 100000)
                 {
-                    result.Text = L("0以上のレベルを入力してください。", "Enter a level of 0 or more.");
+                    result.Text = L("0〜100000のレベルを入力してください。", "Enter a level from 0 to 100000.");
                     return;
                 }
                 result.Text = string.Format(
@@ -507,7 +520,8 @@ namespace BedrockLauncher.Pages.Toolbox
                     var texts = new StackPanel { Margin = new Thickness(10, 6, 10, 6) };
                     texts.Children.Add(ToolboxUi.Label(captured.Name, 14, bold: true));
                     texts.Children.Add(ToolboxUi.Label(
-                        $"X {captured.X} / Y {captured.Y} / Z {captured.Z}",
+                        string.Format(CultureInfo.InvariantCulture,
+                            "X {0} / Y {1} / Z {2}", captured.X, captured.Y, captured.Z),
                         12, brush: ToolboxUi.MutedBrush));
                     grid.Children.Add(texts);
                     var actions = new StackPanel
@@ -516,9 +530,12 @@ namespace BedrockLauncher.Pages.Toolbox
                         VerticalAlignment = VerticalAlignment.Center,
                     };
                     actions.Children.Add(ToolboxUi.MakeButton(L("座標コピー", "Copy XYZ"),
-                        () => ToolboxUi.CopyToClipboard($"{captured.X} {captured.Y} {captured.Z}")));
+                        () => ToolboxUi.CopyToClipboard(string.Format(
+                            CultureInfo.InvariantCulture, "{0} {1} {2}",
+                            captured.X, captured.Y, captured.Z))));
                     actions.Children.Add(ToolboxUi.MakeButton("/tp", () => ToolboxUi.CopyToClipboard(
-                        $"/tp @s {captured.X} {captured.Y} {captured.Z}")));
+                        string.Format(CultureInfo.InvariantCulture,
+                            "/tp @s {0} {1} {2}", captured.X, captured.Y, captured.Z))));
                     actions.Children.Add(ToolboxUi.MakeButton(L("削除", "Delete"), () =>
                     {
                         if (!ToolboxUi.Confirm(string.Format(
@@ -526,8 +543,11 @@ namespace BedrockLauncher.Pages.Toolbox
                             return;
                         var current = LoadCoords();
                         if (current == null) return;
-                        current.RemoveAll(n => n.Name == captured.Name &&
+                        // Remove only this one: identical duplicate notes
+                        // must not all vanish from one Delete click.
+                        int at = current.FindIndex(n => n.Name == captured.Name &&
                             n.X == captured.X && n.Y == captured.Y && n.Z == captured.Z);
+                        if (at >= 0) current.RemoveAt(at);
                         SaveCoords(current);
                         Refresh();
                     }));
@@ -551,9 +571,14 @@ namespace BedrockLauncher.Pages.Toolbox
                         ToolboxUi.Info(L("名前を入力してください。", "Enter a name."), title);
                         return;
                     }
-                    bool Parse(string text, out double value) =>
-                        double.TryParse((text ?? string.Empty).Trim(), NumberStyles.Float,
-                            CultureInfo.InvariantCulture, out value);
+                    bool Parse(string text, out double value)
+                    {
+                        bool ok = double.TryParse((text ?? string.Empty).Trim(),
+                            NumberStyles.Float, CultureInfo.InvariantCulture,
+                            out value);
+                        return ok && !double.IsNaN(value) &&
+                               !double.IsInfinity(value);
+                    }
                     if (!Parse(xBox.Text, out double x) || !Parse(yBox.Text, out double y) ||
                         !Parse(zBox.Text, out double z))
                     {

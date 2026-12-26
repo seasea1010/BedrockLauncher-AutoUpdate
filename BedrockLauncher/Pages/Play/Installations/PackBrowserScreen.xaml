@@ -34,8 +34,20 @@
                         Style="{DynamicResource DialogButton}"/>
                 <Button x:Name="CurseForgeTabButton" Click="CurseForgeTab_Click" Margin="4,0"
                         Style="{DynamicResource DialogButton}"/>
-                <TextBox x:Name="SearchBox" Width="280" Margin="12,0,4,0" FontSize="14"
-                         VerticalContentAlignment="Center" KeyDown="SearchBox_KeyDown"/>
+                <ContentControl Style="{DynamicResource TextboxLikeFrame}" Width="280" Height="32" Margin="12,0,4,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition/>
+                        </Grid.ColumnDefinitions>
+                        <Image Width="18" Height="18" Margin="0,0,2,0" VerticalAlignment="Center"
+                               RenderOptions.BitmapScalingMode="NearestNeighbor" SnapsToDevicePixels="True"
+                               Source="{DynamicResource SearchIcon}"/>
+                        <TextBox Grid.Column="1" x:Name="SearchBox" FontSize="14"
+                                 Style="{DynamicResource BlankTextBox}"
+                                 VerticalContentAlignment="Center" KeyDown="SearchBox_KeyDown"/>
+                    </Grid>
+                </ContentControl>
                 <Button x:Name="SearchButton" Click="Search_Click" Margin="4,0"
                         Style="{DynamicResource DialogButton_Green}"/>
                 <CheckBox x:Name="MatchVersionCheck" Margin="14,0,0,0" VerticalAlignment="Center"

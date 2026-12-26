@@ -549,6 +549,15 @@ namespace BedrockLauncher.Handlers
             }
 
             if (!await CheckForUpdatesAsync(true)) return false;
+            if (LastCheckError != null)
+            {
+                // The "newer" verdict rests on a stale result from an
+                // earlier check; never confirm/install against a version
+                // this check could not verify. Offer the button instead.
+                Trace.WriteLine("Auto-update: check failed, not auto-installing on stale data: " + LastCheckError);
+                MainViewModel.Default.UpdateButton.ShowUpdateButton();
+                return false;
+            }
             RecordUpdateAvailableNotification();
 
             if (!autoUpdateEnabled || skipAutoInstallOnce)
@@ -681,7 +690,17 @@ namespace BedrockLauncher.Handlers
         private async Task CheckManuallyCoreAsync()
         {
             bool updateAvailable = await CheckForUpdatesAsync();
-            if (updateAvailable && LatestStableRelease != null)
+            if (LastCheckError != null)
+            {
+                // This check failed; any LatestStableRelease is stale
+                // data from an earlier check and must not be presented
+                // as the current state.
+                MessageBox.Show(
+                    L("Update_CheckFailed", "Could not check for updates. Check your internet connection and try again.") +
+                    "\n\n" + LastCheckError,
+                    L("Update_Title", "BedrockLauncher Updates"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            else if (updateAvailable && LatestStableRelease != null)
             {
                 RecordUpdateAvailableNotification();
                 MainViewModel.Default.UpdateButton.ShowUpdateButton();
@@ -716,7 +735,13 @@ namespace BedrockLauncher.Handlers
         /// Manual update button: downloads and installs the latest release
         /// through the standalone updater instead of opening the release page.
         /// </summary>
-        public async void UpdateButton_Click(object sender, RoutedEventArgs e)
+        public async void UpdateButton_Click(object sender, RoutedEventArgs e) =>
+            await UpdateButtonAsync(sender, e);
+
+        /// <summary>Awaitable form of <see cref="UpdateButton_Click"/> so
+        /// callers (About page) can keep their busy state until the check
+        /// and any confirmation dialog have really finished.</summary>
+        public async Task UpdateButtonAsync(object sender, RoutedEventArgs e)
         {
             try
             {

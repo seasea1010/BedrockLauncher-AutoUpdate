@@ -48,10 +48,22 @@ namespace BedrockLauncher.Pages.Settings
         private string AutoBackupDirectory =>
             Path.Combine(MainDataModel.Default.FilePaths.CurrentLocation, "backups", "auto");
 
+        private bool _extraToolsInitialized;
+
         private void InitExtraTools()
         {
             try
             {
+                if (_extraToolsInitialized)
+                {
+                    // Loaded fires on every visit: refresh the live lists
+                    // but keep built sections (disk-usage results, log
+                    // selection) instead of resetting them each time.
+                    RefreshAutoBackupList();
+                    RefreshThemeButtons();
+                    RefreshLogList();
+                    return;
+                }
                 ToolsExtraPanel.Children.Clear();
                 BuildAutoBackupSection();
                 BuildThemeSection();
@@ -61,6 +73,7 @@ namespace BedrockLauncher.Pages.Settings
                 RefreshAutoBackupList();
                 RefreshThemeButtons();
                 RefreshLogList();
+                _extraToolsInitialized = true;
             }
             catch (Exception ex)
             {
@@ -285,8 +298,10 @@ namespace BedrockLauncher.Pages.Settings
             try
             {
                 File.Delete(entry.FullPath);
-                _autoBackupStatus.Text = T("削除しました: ", "Deleted: ") + entry.FileName;
+                // Refresh first: it rewrites the status line with the
+                // count, which would erase the deletion confirmation.
                 RefreshAutoBackupList();
+                _autoBackupStatus.Text = T("削除しました: ", "Deleted: ") + entry.FileName;
             }
             catch (Exception ex)
             {
@@ -387,12 +402,14 @@ namespace BedrockLauncher.Pages.Settings
             {
                 string safetyZip = await Task.Run(() =>
                     RestoreAutoBackupCore(entry.FullPath, target, entry.InstallationPrefix));
+                // Refresh first so its count line does not erase the
+                // restore-completion message (incl. the safety-zip path).
+                RefreshAutoBackupList();
                 _autoBackupStatus.Text = T(
                     $"復元が完了しました（{installation.DisplayName_Full}）。" +
                     (safetyZip != null ? $" 復元前のデータ: {safetyZip}" : " 復元前のデータはありませんでした。"),
                     $"Restore complete ({installation.DisplayName_Full})." +
                     (safetyZip != null ? $" Previous data saved to: {safetyZip}" : " There was no previous data."));
-                RefreshAutoBackupList();
             }
             catch (Exception ex)
             {
@@ -571,6 +588,8 @@ namespace BedrockLauncher.Pages.Settings
             try
             {
                 string current = Properties.LauncherSettings.Default.CurrentTheme;
+                bool currentFound = current == "LatestUpdate" ||
+                                    Constants.Themes.ContainsKey(current ?? "");
                 AddThemeButton("LatestUpdate",
                     ThemeLabel("LatestUpdate", T("最新アップデート", "Latest update")), current);
                 foreach (string key in Constants.Themes.Keys)
@@ -586,13 +605,19 @@ namespace BedrockLauncher.Pages.Settings
                                  .OrderBy(f => f))
                     {
                         string name = Path.GetFileName(file);
+                        if (string.Equals(Constants.ThemesCustomPrefix + name,
+                                current, StringComparison.Ordinal))
+                            currentFound = true;
                         AddThemeButton(Constants.ThemesCustomPrefix + name,
                             T("カスタム - ", "Custom - ") + name, current);
                     }
                 }
                 _themeStatus.Text = T("現在のテーマ: ", "Current theme: ") + current +
-                    T("（切り替えはプレイ画面を開いたときに反映されます）",
-                      " (applies when the Play screen is opened)");
+                    (currentFound
+                        ? T("（切り替えはプレイ画面を開いたときに反映されます）",
+                            " (applies when the Play screen is opened)")
+                        : T("（このテーマは見つかりません。別のテーマを選んでね）",
+                            " (this theme no longer exists; please pick another)"));
             }
             catch (Exception ex)
             {
@@ -854,6 +879,20 @@ namespace BedrockLauncher.Pages.Settings
                 };
                 if (dialog.ShowDialog() != true) return;
 
+                // Decide what exists before touching the destination:
+                // exporting nothing must not delete the chosen file and
+                // then report success with a manifest-only zip.
+                var present = SettingsFiles().Where(f => File.Exists(f.FullPath)).ToList();
+                if (present.Count == 0)
+                {
+                    ShowError(ToolsStatusText,
+                        T("設定のエクスポートに失敗しました", "Exporting settings failed"),
+                        new InvalidOperationException(T(
+                            "エクスポートできる設定ファイルがありませんでした。",
+                            "No settings files were found to export.")));
+                    return;
+                }
+
                 var included = new List<string>();
                 var missing = new List<string>();
                 if (File.Exists(dialog.FileName)) File.Delete(dialog.FileName);
@@ -985,13 +1024,24 @@ namespace BedrockLauncher.Pages.Settings
                         File.Copy(fullPath, Path.Combine(backupFolder, entryName), overwrite: true);
                 }
 
-                foreach (var pair in payloads)
+                try
                 {
-                    string destination = allowed[pair.Key];
-                    Directory.CreateDirectory(Path.GetDirectoryName(destination));
-                    string temporary = destination + ".import-tmp";
-                    File.WriteAllBytes(temporary, pair.Value);
-                    File.Move(temporary, destination, overwrite: true);
+                    foreach (var pair in payloads)
+                    {
+                        string destination = allowed[pair.Key];
+                        Directory.CreateDirectory(Path.GetDirectoryName(destination));
+                        string temporary = destination + ".import-tmp";
+                        File.WriteAllBytes(temporary, pair.Value);
+                        File.Move(temporary, destination, overwrite: true);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // A partial import must say where the previous
+                    // settings were saved, not just "failed".
+                    throw new IOException(T(
+                        $"インポートの途中で失敗しました（一部だけ上書きされた可能性があります）。元の設定は {backupFolder} に退避してあります: {ex.Message}",
+                        $"Import failed partway (some files may already be overwritten). Previous settings are in {backupFolder}: {ex.Message}"), ex);
                 }
 
                 ToolsStatusText.Text = T(
@@ -1005,9 +1055,23 @@ namespace BedrockLauncher.Pages.Settings
                     MessageBoxButton.YesNo, MessageBoxImage.Question);
                 if (restart == MessageBoxResult.Yes)
                 {
-                    string exe = Environment.ProcessPath;
-                    if (!string.IsNullOrEmpty(exe))
+                    // The import already succeeded; a relaunch failure
+                    // must not be reported as an import failure, and we
+                    // must not shut down into nothing.
+                    try
+                    {
+                        string exe = Environment.ProcessPath;
+                        if (string.IsNullOrEmpty(exe))
+                            throw new InvalidOperationException("Process path is unknown.");
                         Process.Start(new ProcessStartInfo { FileName = exe, UseShellExecute = true });
+                    }
+                    catch (Exception ex)
+                    {
+                        ToolsStatusText.Text = T(
+                            $"設定をインポートしました（退避先: {backupFolder}）。再起動できなかったので、手動で再起動してね: {ex.Message}",
+                            $"Settings imported (previous settings in {backupFolder}). Could not restart; please restart manually: {ex.Message}");
+                        return;
+                    }
                     Application.Current.Shutdown();
                 }
             }
@@ -1074,6 +1138,9 @@ namespace BedrockLauncher.Pages.Settings
             if (_logCombo == null) return;
             try
             {
+                // Keep the user's selected log across refreshes/revisits
+                // instead of always snapping back to the newest.
+                string selectedPath = (_logCombo.SelectedItem as ComboBoxItem)?.Tag as string;
                 _logCombo.Items.Clear();
                 if (Directory.Exists(LogsDirectory))
                 {
@@ -1090,7 +1157,17 @@ namespace BedrockLauncher.Pages.Settings
                 }
                 if (_logCombo.Items.Count > 0)
                 {
-                    _logCombo.SelectedIndex = 0; // triggers ShowSelectedLog
+                    int restore = 0;
+                    if (selectedPath != null)
+                    {
+                        for (int i = 0; i < _logCombo.Items.Count; i++)
+                        {
+                            if (string.Equals((_logCombo.Items[i] as ComboBoxItem)?.Tag as string,
+                                    selectedPath, StringComparison.OrdinalIgnoreCase))
+                            { restore = i; break; }
+                        }
+                    }
+                    _logCombo.SelectedIndex = restore; // triggers ShowSelectedLog
                 }
                 else
                 {
