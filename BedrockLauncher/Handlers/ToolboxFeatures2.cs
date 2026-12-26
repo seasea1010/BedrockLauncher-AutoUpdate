@@ -693,7 +693,7 @@ namespace BedrockLauncher.Handlers
 
             var root = new StackPanel { Margin = new Thickness(12) };
             root.Children.Add(Label(L("コマンド", "Command")));
-            var combo = new ComboBox { Margin = new Thickness(4) };
+            var combo = new ComboBox { Style = Application.Current?.TryFindResource("GenericComboBoxStyle") as Style, ItemContainerStyle = Application.Current?.TryFindResource("GenericComboBoxItemStyle") as Style, Foreground = Brushes.White, Margin = new Thickness(4) };
             foreach (var t in templates) combo.Items.Add(t.Name);
             combo.SelectedIndex = 0;
             root.Children.Add(combo);

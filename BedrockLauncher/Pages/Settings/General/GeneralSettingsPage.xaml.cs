@@ -56,6 +56,7 @@ namespace BedrockLauncher.Pages.Settings.General
 
             UpdateDirectoryPathTextbox();
             RefreshExtraFeatures();
+            RefreshAutoBackupToggle();
         }
 
         // Extra features (servers / version notify / play time); strings are
@@ -137,6 +138,33 @@ namespace BedrockLauncher.Pages.Settings.General
         }
 
         private void Checkbox_Click(object sender, RoutedEventArgs e) => Properties.LauncherSettings.Default.Save();
+
+        // Auto backup toggle lives in the Backups section (it used to be
+        // buried in the launcher-settings checkbox list, where it was hard
+        // to find). Default is OFF; while off, nothing backs up on its own.
+        private void RefreshAutoBackupToggle()
+        {
+            bool on = Properties.LauncherSettings.Default.AutoBackupBeforePlay;
+            AutoBackupCheckBox.IsChecked = on;
+            AutoBackupCheckBox.Content = Handlers.ExtraL10n.T(
+                "自動バックアップ（プレイ前にセーブデータを保存）",
+                "Automatic backup (save data before playing)");
+            AutoBackupDescription.Text = on
+                ? Handlers.ExtraL10n.T(
+                    "オン: プレイのたびに backups\\auto へ zip 保存します。オフにすると自動では一切バックアップしません。",
+                    "On: zips save data into backups\\auto before every play. Turn it off and nothing backs up automatically.")
+                : Handlers.ExtraL10n.T(
+                    "オフ（既定）: 自動では一切バックアップしません。下のボタンは押したときだけ動く手動バックアップです。",
+                    "Off (default): nothing backs up automatically. The buttons below are manual and only run when pressed.");
+        }
+
+        private void AutoBackupCheckBox_Click(object sender, RoutedEventArgs e)
+        {
+            Properties.LauncherSettings.Default.AutoBackupBeforePlay =
+                AutoBackupCheckBox.IsChecked == true;
+            Properties.LauncherSettings.Default.Save();
+            RefreshAutoBackupToggle();
+        }
 
         private void CrowdinButton_Click(object sender, RoutedEventArgs e) => JemExtensions.WebExtensions.LaunchWebLink("https://crowdin.com/project/bedrocklauncher");
 

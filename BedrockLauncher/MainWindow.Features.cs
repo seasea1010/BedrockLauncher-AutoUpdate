@@ -180,7 +180,10 @@ namespace BedrockLauncher
         public static async Task MaybeRunAsync(string installationDataPath)
         {
             if (!Properties.LauncherSettings.Default.AutoBackupBeforePlay)
+            {
+                Trace.WriteLine("Auto backup before play is off; skipping.");
                 return;
+            }
             if (string.IsNullOrEmpty(installationDataPath) ||
                 !Directory.Exists(installationDataPath) ||
                 !Directory.EnumerateFileSystemEntries(installationDataPath).Any())

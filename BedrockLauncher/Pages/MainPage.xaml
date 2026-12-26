@@ -38,9 +38,7 @@
                 <controls:Toolbar_NewsButton x:Name="NewsButton" Click="NewsButton_Click"></controls:Toolbar_NewsButton>
                 <controls:Toolbar_BedrockEditionButton x:Name="BedrockEditionButton" Click="BedrockEditionButton_Click"></controls:Toolbar_BedrockEditionButton>
             </StackPanel>
-            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <Border x:Name="SidebarPanelHost"/>
-            </ScrollViewer>
+            <Border x:Name="SidebarPanelHost" Grid.Row="1" ClipToBounds="True"/>
             <StackPanel Grid.Row="2">
                 <Border x:Name="TricksToggleHost"/>
                 <Border x:Name="AprilFoolsToggleHost"/>

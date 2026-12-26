@@ -10,6 +10,7 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using BedrockLauncher.Pages.Toolbox;
 using BedrockLauncher.ViewModels;
 using Microsoft.Win32;
@@ -852,7 +853,7 @@ namespace BedrockLauncher.Handlers
                 12, brush: ToolboxUi.MutedBrush));
 
             // --- editable fields ---
-            var gameModeBox = new ComboBox { Margin = new Thickness(0, 0, 0, 8) };
+            var gameModeBox = new ComboBox { Style = Application.Current?.TryFindResource("GenericComboBoxStyle") as Style, ItemContainerStyle = Application.Current?.TryFindResource("GenericComboBoxItemStyle") as Style, Foreground = Brushes.White, Margin = new Thickness(0, 0, 0, 8) };
             string[] gameModes =
             {
                 L("サバイバル (0)", "Survival (0)"),
@@ -870,7 +871,7 @@ namespace BedrockLauncher.Handlers
             root.Children.Add(ToolboxUi.Label(L("ゲームモード", "Game mode"), bold: true));
             root.Children.Add(gameModeBox);
 
-            var difficultyBox = new ComboBox { Margin = new Thickness(0, 0, 0, 8) };
+            var difficultyBox = new ComboBox { Style = Application.Current?.TryFindResource("GenericComboBoxStyle") as Style, ItemContainerStyle = Application.Current?.TryFindResource("GenericComboBoxItemStyle") as Style, Foreground = Brushes.White, Margin = new Thickness(0, 0, 0, 8) };
             string[] difficulties =
             {
                 L("ピースフル (0)", "Peaceful (0)"),

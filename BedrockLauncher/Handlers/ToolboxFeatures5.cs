@@ -1558,6 +1558,7 @@ namespace BedrockLauncher.Handlers
                 L("間隔（分）: ", "Interval (minutes): "), 13));
             var intervalBox = new ComboBox
             {
+                Style = Application.Current?.TryFindResource("GenericComboBoxStyle") as Style, ItemContainerStyle = Application.Current?.TryFindResource("GenericComboBoxItemStyle") as Style, Foreground = Brushes.White, 
                 Width = 90,
                 Margin = new Thickness(8, 0, 0, 8),
             };

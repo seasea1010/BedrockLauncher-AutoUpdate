@@ -73,7 +73,7 @@ namespace BedrockLauncher.Pages
                 };
                 root.Children.Add(_sbCollapseButton);
 
-                _sidebarBody = new StackPanel { Margin = new Thickness(14, 2, 14, 12) };
+                _sidebarBody = new StackPanel { Margin = new Thickness(14, 2, 14, 8) };
 
                 _sbClock = MakeSidebarText(11, false, secondary: true);
                 _sidebarBody.Children.Add(_sbClock);
@@ -147,7 +147,7 @@ namespace BedrockLauncher.Pages
                 _sbTip.LineHeight = 16;
                 var tipCard = new Border
                 {
-                    Padding = new Thickness(10, 8, 10, 8),
+                    Padding = new Thickness(10, 6, 10, 6),
                     Cursor = Cursors.Hand,
                     ToolTip = ST("クリックで次のヒント", "Click for the next tip"),
                     Child = _sbTip,
@@ -212,7 +212,7 @@ namespace BedrockLauncher.Pages
 
         private TextBlock MakeSidebarHeader(string text)
         {
-            var t = new TextBlock { Text = text, Margin = new Thickness(0, 12, 0, 4) };
+            var t = new TextBlock { Text = text, Margin = new Thickness(0, 8, 0, 3) };
             if (TryFindResource("HeaderTextblock") is Style style) t.Style = style;
             return t;
         }
@@ -222,7 +222,7 @@ namespace BedrockLauncher.Pages
             var d = new Border
             {
                 BorderThickness = new Thickness(0, 1, 0, 0),
-                Margin = new Thickness(0, 10, 0, 2),
+                Margin = new Thickness(0, 7, 0, 1),
             };
             if (TryFindResource("Seperator.Background") is Brush brush)
                 d.BorderBrush = brush;
