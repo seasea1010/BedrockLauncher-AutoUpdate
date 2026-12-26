@@ -38,17 +38,17 @@
             <ScrollViewer Grid.Column="1" HorizontalAlignment="Stretch">
                 <StackPanel Margin="0,0,0,60">
                     <controls:Component_InstallationBlockPicker x:Name="InstallationIconSelect" VerticalAlignment="Center" HorizontalAlignment="Center"></controls:Component_InstallationBlockPicker>
-                    <StackPanel Width="330" Orientation="Vertical" VerticalAlignment="Center" HorizontalAlignment="Stretch">
-                        <TextBlock Margin="0,28,0,5" Text="{DynamicResource EditInstallationScreen_NameSubtitle}" VerticalAlignment="Center" HorizontalAlignment="Left" Style="{DynamicResource HeaderTextblock}"/>
-                        <TextBox Text="{Binding InstallationName, Mode=TwoWay}" Height="32" Tag="{DynamicResource EditInstallationScreen_NameHintText}" Width="330" x:Name="InstallationNameField" AcceptsReturn="False" SpellCheck.IsEnabled="False"  VerticalContentAlignment="Center" HorizontalContentAlignment="Left"></TextBox>
-                        <TextBlock Margin="0,28,0,5" Text="{DynamicResource EditInstallationScreen_VersionSubtitle}" VerticalAlignment="Center" HorizontalAlignment="Left" Style="{DynamicResource HeaderTextblock}"/>
-                        <ContentControl Style="{DynamicResource TextboxLikeFrame}" Height="32" Background="{DynamicResource TextBox.Static.Background}">
+                    <StackPanel Width="360" Orientation="Vertical" VerticalAlignment="Center" HorizontalAlignment="Stretch">
+                        <TextBlock Margin="0,24,0,6" Text="{DynamicResource EditInstallationScreen_NameSubtitle}" VerticalAlignment="Center" HorizontalAlignment="Left" Style="{DynamicResource HeaderTextblock}"/>
+                        <TextBox Text="{Binding InstallationName, Mode=TwoWay}" Height="36" Tag="{DynamicResource EditInstallationScreen_NameHintText}" Width="360" FontSize="14" x:Name="InstallationNameField" AcceptsReturn="False" SpellCheck.IsEnabled="False"  VerticalContentAlignment="Center" HorizontalContentAlignment="Left"></TextBox>
+                        <TextBlock Margin="0,24,0,6" Text="{DynamicResource EditInstallationScreen_VersionSubtitle}" VerticalAlignment="Center" HorizontalAlignment="Left" Style="{DynamicResource HeaderTextblock}"/>
+                        <ContentControl Style="{DynamicResource TextboxLikeFrame}" Height="36" Background="{DynamicResource TextBox.Static.Background}">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition></ColumnDefinition>
                                     <ColumnDefinition Width="Auto"></ColumnDefinition>
                                 </Grid.ColumnDefinitions>
-                                <ComboBox Height="32" x:Name="InstallationVersionSelect" ItemsSource="{Binding Source={StaticResource Versions}, IsAsync=True}" SelectedValue="{Binding SelectedVersionUUID, Mode=TwoWay}" SelectedValuePath="UUID" HorizontalContentAlignment="Left" VerticalContentAlignment="Center" Style="{DynamicResource GenericComboBoxStyle}" Foreground="White" Padding="13,0,0,0" FontSize="14">
+                                <ComboBox Height="36" x:Name="InstallationVersionSelect" ItemsSource="{Binding Source={StaticResource Versions}, IsAsync=True}" SelectedValue="{Binding SelectedVersionUUID, Mode=TwoWay}" SelectedValuePath="UUID" HorizontalContentAlignment="Left" VerticalContentAlignment="Center" Style="{DynamicResource GenericComboBoxStyle}" Foreground="White" Padding="13,0,0,0" FontSize="14">
                                     <ComboBox.ItemTemplate>
                                         <DataTemplate DataType="{x:Type classes:MCVersion}">
                                             <TextBlock Style="{DynamicResource CommonTextblock}" Text="{Binding DisplayName}"></TextBlock>
@@ -58,7 +58,7 @@
                                 <Button Grid.Column="1" Content="•••" x:Name="MoreVersionsButton" Click="MoreVersionsButton_Click" HorizontalAlignment="Center" Margin="5" Style="{StaticResource TextBoxButton}"></Button>
                             </Grid>
                         </ContentControl>
-                        <TextBlock Margin="0,28,0,5" Text="{DynamicResource Mod_SectionTitle}" VerticalAlignment="Center" HorizontalAlignment="Left" Style="{DynamicResource HeaderTextblock}"/>
+                        <TextBlock Margin="0,24,0,6" Text="{DynamicResource Mod_SectionTitle}" VerticalAlignment="Center" HorizontalAlignment="Left" Style="{DynamicResource HeaderTextblock}"/>
                         <CheckBox x:Name="ModLoaderCheckBox" Click="ModLoaderCheckBox_Click" Foreground="White" Content="{DynamicResource Mod_ModLoaderToggle}" HorizontalAlignment="Left" Margin="0,0,0,6" VerticalAlignment="Top" FontFamily="/BedrockLauncher;component/Resources/fonts/#Noto Sans" FontSize="13"/>
                         <CheckBox x:Name="ForceCloseOreUiCheckBox" Click="ForceCloseOreUiCheckBox_Click" Foreground="White" Content="{DynamicResource Mod_ForceCloseOreUiToggle}" HorizontalAlignment="Left" Margin="0,0,0,6" VerticalAlignment="Top" FontFamily="/BedrockLauncher;component/Resources/fonts/#Noto Sans" FontSize="13"/>
                         <CheckBox x:Name="LeviLaminaCheckBox" Foreground="White" Content="{DynamicResource Mod_LeviLaminaToggle}" HorizontalAlignment="Left" Margin="0,0,0,6" VerticalAlignment="Top" FontFamily="/BedrockLauncher;component/Resources/fonts/#Noto Sans" FontSize="13"/>

@@ -10,11 +10,11 @@
              xmlns:classes="clr-namespace:BedrockLauncher.Classes"
              d:DataContext="{d:DesignInstance classes:BLInstallation, IsDesignTimeCreatable=True}">
     <Grid.Resources>
-        <BitmapImage x:Key="IconPath_DesignTime" UriSource="/BedrockLauncher;component/resources/images/installation_icons/Furnace.png"/>
+        <BitmapImage x:Key="IconPath_DesignTime" UriSource="/BedrockLauncher;component/resources/images/installation_icons/Grass_Block.png"/>
     </Grid.Resources>
-    <TextBlock FontSize="12" Foreground="{DynamicResource PrimaryText.Foreground}" FontWeight="SemiBold" Padding="45,0,0,0" Text="{Binding DisplayName_Full}"/>
-    <TextBlock FontSize="10" Foreground="{DynamicResource SecondaryText.Foreground}" Padding="45,20,0,0" FontWeight="Normal" Text="{Binding VersionName}"/>
-    <Image RenderOptions.BitmapScalingMode="HighQuality" Source="{Binding IconPath_Full, FallbackValue={StaticResource IconPath_DesignTime}, TargetNullValue={StaticResource IconPath_DesignTime}}" HorizontalAlignment="Left" Width="32" Height="32" Margin="5,1,0,0">
+    <TextBlock FontSize="13" Foreground="{DynamicResource PrimaryText.Foreground}" FontWeight="Bold" FontFamily="/BedrockLauncher;component/Resources/fonts/#Noto Sans" Padding="50,3,0,0" TextTrimming="CharacterEllipsis" Text="{Binding DisplayName_Full}"/>
+    <TextBlock FontSize="11" Foreground="{DynamicResource SecondaryText.Foreground}" FontFamily="/BedrockLauncher;component/Resources/fonts/#Noto Sans" Padding="50,23,0,0" FontWeight="Normal" Text="{Binding VersionName}"/>
+    <Image RenderOptions.BitmapScalingMode="HighQuality" Source="{Binding IconPath_Full, FallbackValue={StaticResource IconPath_DesignTime}, TargetNullValue={StaticResource IconPath_DesignTime}}" HorizontalAlignment="Left" Width="36" Height="36" Margin="7,3,0,3">
         <Image.OpacityMask>
             <ImageBrush ImageSource="{Binding IconPath_Full, FallbackValue={StaticResource IconPath_DesignTime}, TargetNullValue={StaticResource IconPath_DesignTime}}"/>
         </Image.OpacityMask>

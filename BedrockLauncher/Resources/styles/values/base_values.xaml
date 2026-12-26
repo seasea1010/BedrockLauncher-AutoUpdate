@@ -99,19 +99,19 @@
     <sys:Double x:Key="ComboBox_HorizontalScrollBarHeightKey">5</sys:Double>
 
     <SolidColorBrush x:Key="ComboBox.Static.Background" Color="#FF131313"/>
-    <SolidColorBrush x:Key="ComboBox.Static.Border" Color="#FF131313"/>
+    <SolidColorBrush x:Key="ComboBox.Static.Border" Color="#FF4A4A4A"/>
     <SolidColorBrush x:Key="ComboBox.Static.Glyph" Color="#FFFFFF"/>
 
     <SolidColorBrush x:Key="ComboBox.MouseOver.Background" Color="#FF0E0E0E"/>
-    <SolidColorBrush x:Key="ComboBox.MouseOver.Border" Color="#FF0E0E0E"/>
+    <SolidColorBrush x:Key="ComboBox.MouseOver.Border" Color="#FF686868"/>
     <SolidColorBrush x:Key="ComboBox.MouseOver.Glyph" Color="#FFFFFF"/>
 
     <SolidColorBrush x:Key="ComboBox.Pressed.Background" Color="#FF0E0E0E"/>
-    <SolidColorBrush x:Key="ComboBox.Pressed.Border" Color="#FF0E0E0E"/>
+    <SolidColorBrush x:Key="ComboBox.Pressed.Border" Color="#FF008542"/>
     <SolidColorBrush x:Key="ComboBox.Pressed.Glyph" Color="#FFFFFF"/>
 
     <SolidColorBrush x:Key="ComboBox.Focused.Background" Color="#FF191919"/>
-    <SolidColorBrush x:Key="ComboBox.Focused.Border" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="ComboBox.Focused.Border" Color="#FF008542"/>
     <SolidColorBrush x:Key="ComboBox.Focused.Glyph" Color="#FFFFFF"/>
 
     <SolidColorBrush x:Key="ComboBoxItem.Selected.Background" Color="#FF008542"/>
@@ -132,9 +132,9 @@
 
     <SolidColorBrush x:Key="TextBox.Static.Foreground" Color="White"/>
     <SolidColorBrush x:Key="TextBox.Static.Background" Color="#FF131313"/>
-    <SolidColorBrush x:Key="TextBox.Static.Border" Color="#FF131313"/>
+    <SolidColorBrush x:Key="TextBox.Static.Border" Color="#FF4A4A4A"/>
 
-    <SolidColorBrush x:Key="TextBox.MouseOver.Border" Color="#FF0E0E0E"/>
+    <SolidColorBrush x:Key="TextBox.MouseOver.Border" Color="#FF686868"/>
     <SolidColorBrush x:Key="TextBox.MouseOver.Background" Color="#FF0E0E0E"/>
 
     <SolidColorBrush x:Key="TextBox.Focus.Border" Color="#FF008542"/>
@@ -172,8 +172,8 @@
     <SolidColorBrush x:Key="ListViewItem.Static.Border" Color="Transparent"/>
     <SolidColorBrush x:Key="ListViewItem.MouseDown.Background">#11FFFFFF</SolidColorBrush>
     <SolidColorBrush x:Key="ListViewItem.MouseDown.Border">#11FFFFFF</SolidColorBrush>
-    <SolidColorBrush x:Key="ListViewItem.MouseOver.BackgroundBrush">#22FFFFFF</SolidColorBrush>
-    <SolidColorBrush x:Key="ListViewItem.MouseOver.BorderBrush">#22FFFFFF</SolidColorBrush>
+    <SolidColorBrush x:Key="ListViewItem.MouseOver.BackgroundBrush">#FF262626</SolidColorBrush>
+    <SolidColorBrush x:Key="ListViewItem.MouseOver.BorderBrush">Transparent</SolidColorBrush>
     <Color x:Key="ListViewItem.MouseOver.Background">#22FFFFFF</Color>
     <Color x:Key="ListViewItem.MouseOver.Border">#22FFFFFF</Color>
     <SolidColorBrush x:Key="ListViewItem.SelectedInactive.Background" Color="Transparent"/>

@@ -19,8 +19,12 @@ namespace BedrockLauncher.Handlers
     /// torch (drawn overlay + hidden system cursor) that melts them.
     /// Everything is drawn by one click-through overlay element, updated
     /// at ~30 fps only while enabled, visible and not minimized, so the
-    /// cost stays negligible. State lives in data/winter.json; with no
-    /// saved choice the default is on in December-February, off otherwise.
+    /// cost stays negligible. Like the official launcher, Winter is a
+    /// seasonal feature: the toggle row and the effect only exist from
+    /// December through February. Outside that window the toggle is
+    /// hidden and no effect runs, but the saved choice in
+    /// data/winter.json is kept untouched so it revives next season.
+    /// With no saved choice the in-season default is on.
     /// Strings are an in-code JA/EN dictionary (language files untouched).
     /// </summary>
     internal static class WinterMode
@@ -37,7 +41,18 @@ namespace BedrockLauncher.Handlers
         private static bool _enabled;
         private static bool _attached;
 
-        public static bool Enabled => _enabled;
+        /// <summary>Winter season: December through February.</summary>
+        public static bool InSeason
+        {
+            get
+            {
+                int month = DateTime.Now.Month;
+                return month == 12 || month <= 2;
+            }
+        }
+
+        /// <summary>Effective state: saved choice, but only in season.</summary>
+        public static bool Enabled => InSeason && _enabled;
 
         /// <summary>
         /// Wire the toggle row (above Settings in the sidebar) and the
@@ -57,17 +72,29 @@ namespace BedrockLauncher.Handlers
                 rootGrid.Children.Add(_overlay);
 
                 if (toggleHost != null)
-                    toggleHost.Child = BuildToggleButton(page);
+                {
+                    if (InSeason)
+                    {
+                        toggleHost.Child = BuildToggleButton(page);
+                    }
+                    else
+                    {
+                        // Out of season the whole row disappears, like
+                        // the official launcher; the saved choice in
+                        // data/winter.json is left as-is for next year.
+                        toggleHost.Visibility = Visibility.Collapsed;
+                    }
+                }
 
                 page.PreviewMouseMove += (s, e) =>
                 {
-                    if (!_enabled) return;
+                    if (!Enabled) return;
                     _overlay.SetCursor(e.GetPosition(rootGrid));
                 };
                 page.MouseLeave += (s, e) => _overlay.ClearCursor();
                 page.Unloaded += (s, e) => _overlay.Stop();
 
-                _overlay.SetEnabled(_enabled, page);
+                _overlay.SetEnabled(Enabled, page);
                 RefreshToggleText();
                 _attached = true;
             }
@@ -138,9 +165,10 @@ namespace BedrockLauncher.Handlers
                 button.BorderBrush = border;
             button.Click += (s, e) =>
             {
+                if (!InSeason) return;
                 _enabled = !_enabled;
                 SaveEnabled();
-                _overlay.SetEnabled(_enabled, page);
+                _overlay.SetEnabled(Enabled, page);
                 RefreshToggleText();
             };
             return button;
@@ -150,12 +178,6 @@ namespace BedrockLauncher.Handlers
         {
             if (_toggleState != null)
                 _toggleState.Text = _enabled ? T("オン", "On") : T("オフ", "Off");
-        }
-
-        private static bool SeasonalDefault()
-        {
-            int month = DateTime.Now.Month;
-            return month == 12 || month <= 2;
         }
 
         private static bool LoadEnabled()
@@ -173,7 +195,10 @@ namespace BedrockLauncher.Handlers
             {
                 Trace.WriteLine("WinterMode state load failed: " + ex.Message);
             }
-            return SeasonalDefault();
+            // No saved choice yet: on by default during the season.
+            // (Out of season this value is never shown or saved, so a
+            // first launch in summer does not lock in "off" for winter.)
+            return true;
         }
 
         private static void SaveEnabled()

@@ -1,4 +1,4 @@
-<Page x:Class="BedrockLauncher.Pages.MainPage"
+﻿<Page x:Class="BedrockLauncher.Pages.MainPage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
@@ -42,6 +42,9 @@
                 <Border x:Name="SidebarPanelHost"/>
             </ScrollViewer>
             <StackPanel Grid.Row="2">
+                <Border x:Name="TricksToggleHost"/>
+                <Border x:Name="AprilFoolsToggleHost"/>
+                <Border x:Name="AnniversaryToggleHost"/>
                 <Border x:Name="WinterToggleHost"/>
                 <controls:Toolbar_SettingsButton x:Name="SettingsButton" Click="SettingsButton_Click"></controls:Toolbar_SettingsButton>
                 <TextBlock x:Name="SidebarVersionText" Margin="14,4,0,6" FontSize="11" Foreground="{DynamicResource TertiaryText.Foreground}" FontFamily="/BedrockLauncher;component/Resources/fonts/#Noto Sans"/>

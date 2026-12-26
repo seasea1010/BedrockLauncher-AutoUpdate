@@ -54,6 +54,11 @@ namespace BedrockLauncher.Pages
             SidebarVersionText.Text = "v." + App.Version;
             InitSidebarPanel();
             WinterMode.Attach(this, RootGrid, WinterToggleHost);
+            TricksMode.Attach(this, RootGrid, TricksToggleHost);
+            AprilFoolsMode.Attach(this, RootGrid, AprilFoolsToggleHost);
+            AnniversaryMode.Attach(this, RootGrid, AnniversaryToggleHost);
+            ClassicEasterEggs.Attach(this, RootGrid);
+            OfficialFeatures.Attach(this, RootGrid);
         }
 
         private void CancelButton_Click(object sender, RoutedEventArgs e) => MainDataModel.Default.PackageManager.Cancel();
