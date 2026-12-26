@@ -10,11 +10,11 @@
         <Setter Property="Background" Value="{DynamicResource ContentMenu.Static.Background}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource ContentMenu.Static.BorderBrush}"/>
         <Setter Property="Foreground" Value="{DynamicResource ContentMenu.Static.Foreground}"/>
-        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type ContextMenu}">
-                    <Border x:Name="ContentMenuBorderBrush" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="0" CornerRadius="5" Padding="0,5" Background="{TemplateBinding Background}">
+                    <Border x:Name="ContentMenuBorderBrush" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="0" Padding="0,6" Background="{TemplateBinding Background}">
                         <ScrollViewer x:Name="ContextMenuScrollViewer" Grid.ColumnSpan="2" Style="{DynamicResource {ComponentResourceKey ResourceId=MenuScrollViewer, TypeInTargetAssembly={x:Type FrameworkElement}}}">
                             <Grid RenderOptions.ClearTypeHint="Enabled">
                                 <Canvas HorizontalAlignment="Left" Height="0" VerticalAlignment="Top" Width="0">

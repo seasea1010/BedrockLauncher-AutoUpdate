@@ -262,6 +262,10 @@
     <Style TargetType="{x:Type MenuItem}" BasedOn="{StaticResource DefaultStyle}"></Style>
 
     <Style x:Key="IndentedMenuItem" TargetType="{x:Type MenuItem}"  BasedOn="{StaticResource DefaultStyle}">
+        <Setter Property="FontFamily" Value="/BedrockLauncher;component/Resources/fonts/#Noto Sans"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Padding" Value="0,8"/>
         <Style.Resources>
             <GridLength x:Key="MenuItemIconPostSpacing">13</GridLength>
             <GridLength x:Key="MenuItemGesturePreTextSpacing">0</GridLength>

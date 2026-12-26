@@ -21,17 +21,18 @@
         <wincontrols:BooleanToVisibilityConverter x:Key="BoolToVis"></wincontrols:BooleanToVisibilityConverter>
         <conv:InvertableBooleanToVisibilityConverter x:Key="ReverseBoolToVis"></conv:InvertableBooleanToVisibilityConverter>
     </Page.Resources>
-    <Grid>
+    <Grid x:Name="RootGrid">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="180"></ColumnDefinition>
             <ColumnDefinition></ColumnDefinition>
         </Grid.ColumnDefinitions>
-        <Grid Grid.Column="0" Background="{DynamicResource Background.Primary}">
+        <Grid Grid.Column="0" Background="{DynamicResource Background.Tertiary}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
+            <Border BorderBrush="{DynamicResource ButtonSide.Focused.Background}" BorderThickness="0,0,1,0" Grid.RowSpan="3"/>
             <StackPanel x:Name="buttonStackPanel" Grid.Row="0" HorizontalAlignment="Left">
                 <controls:Toolbar_ProfileButton IsEnabled="{Binding Source={x:Static viewModels:MainDataModel.Default},Path=ProgressBarState.AllowEditing, Mode=OneWay}" x:Name="ProfileButton" ></controls:Toolbar_ProfileButton>
                 <controls:Toolbar_NewsButton x:Name="NewsButton" Click="NewsButton_Click"></controls:Toolbar_NewsButton>
@@ -40,7 +41,11 @@
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <Border x:Name="SidebarPanelHost"/>
             </ScrollViewer>
-            <controls:Toolbar_SettingsButton Grid.Row="2" x:Name="SettingsButton" Click="SettingsButton_Click"></controls:Toolbar_SettingsButton>
+            <StackPanel Grid.Row="2">
+                <Border x:Name="WinterToggleHost"/>
+                <controls:Toolbar_SettingsButton x:Name="SettingsButton" Click="SettingsButton_Click"></controls:Toolbar_SettingsButton>
+                <TextBlock x:Name="SidebarVersionText" Margin="14,4,0,6" FontSize="11" Foreground="{DynamicResource TertiaryText.Foreground}" FontFamily="/BedrockLauncher;component/Resources/fonts/#Noto Sans"/>
+            </StackPanel>
         </Grid>
         <Grid Grid.Column="1">
             <Grid.RowDefinitions>

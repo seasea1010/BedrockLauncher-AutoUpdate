@@ -14,7 +14,7 @@
       x:Class="BedrockLauncher.Pages.Settings.AboutPage"
       mc:Ignorable="d" 
       d:DesignHeight="728" d:DesignWidth="525"
-      Title="AboutPage" Initialized="Page_Initialized" MinWidth="728" MinHeight="525" Background="{DynamicResource Background.Secondary}">
+      Title="AboutPage" Initialized="Page_Initialized" MinWidth="728" MinHeight="525" Background="#FF1F1F1F">
     <Page.Resources>
 
         <sys:Uri x:Key="CJ_GithubURL">https://github.com/CarJem</sys:Uri>
@@ -49,39 +49,71 @@
         </Style>
 
 
-        <!-- About画面専用: 背景・枠・十分なクリック範囲のある通常ボタン -->
-        <Style x:Key="AboutActionButton" TargetType="{x:Type Button}">
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="Background" Value="#3A3A3A"/>
-            <Setter Property="BorderBrush" Value="#5C5C5C"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="14,7"/>
-            <Setter Property="MinHeight" Value="34"/>
-            <Setter Property="FontSize" Value="13"/>
-            <Setter Property="Cursor" Value="Hand"/>
+        <!-- About画面の追加セクション用。本体の実定義（DialogButton /
+             DialogButton_Green、一般設定のカード #282828 + #4A4A4A、
+             CardListViewItem #131313 -> #262626）に寄せたスタイル。 -->
+        <!-- Flat section, official launcher details tab: no card fill,
+             just a hairline separator above each section. -->
+        <Style x:Key="AboutCard" TargetType="{x:Type Border}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ButtonSide.Focused.Background}"/>
+            <Setter Property="BorderThickness" Value="0,1,0,0"/>
+            <Setter Property="CornerRadius" Value="0"/>
+        </Style>
+
+        <Style x:Key="AboutActionButton" TargetType="{x:Type Button}"
+               BasedOn="{StaticResource DialogButton}">
+            <Setter Property="Height" Value="30"/>
             <Setter Property="Margin" Value="0,0,8,8"/>
+            <Setter Property="FontSize" Value="13"/>
+        </Style>
+
+        <Style x:Key="AboutPrimaryButton" TargetType="{x:Type Button}"
+               BasedOn="{StaticResource DialogButton_Green}">
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Margin" Value="0,0,8,8"/>
+            <Setter Property="FontSize" Value="13"/>
+        </Style>
+
+        <!-- テーマ一覧の行。CardListViewItem の実定義に合わせた色。 -->
+        <Style x:Key="AboutThemeButton" TargetType="{x:Type Button}">
+            <Setter Property="FocusVisualStyle" Value="{DynamicResource FocusVisual}"/>
+            <Setter Property="Background" Value="{DynamicResource CardListViewItem.Static.Background}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource CardListViewItem.Static.Border}"/>
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryText.Foreground}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Padding" Value="12,8"/>
+            <Setter Property="Margin" Value="0,0,8,8"/>
+            <Setter Property="FontFamily" Value="/BedrockLauncher;component/Resources/fonts/#Noto Sans"/>
+            <Setter Property="FontSize" Value="13"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="{x:Type Button}">
-                        <Border x:Name="Chrome" Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
+                        <Border x:Name="border" BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="4" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                Background="{TemplateBinding Background}">
+                            <ContentPresenter Focusable="False" Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="#4A4A4A"/>
-                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#7A7A7A"/>
+                                <Setter TargetName="border" Property="Background"
+                                        Value="{DynamicResource CardListViewItem.MouseOver.Background}"/>
+                                <Setter Property="Cursor" Value="Hand"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="#2F6B2F"/>
+                                <Setter TargetName="border" Property="Background"
+                                        Value="{DynamicResource CardListViewItem.Focused.Background}"/>
+                                <Setter TargetName="border" Property="BorderBrush" Value="White"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#8BC34A"/>
+                                <Setter TargetName="border" Property="BorderBrush" Value="White"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Chrome" Property="Opacity" Value="0.45"/>
+                                <Setter Property="Opacity" Value="0.45"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -95,7 +127,7 @@
                     <RowDefinition Height="200"></RowDefinition>
                     <RowDefinition Height="40"></RowDefinition>
                 </Grid.RowDefinitions>
-                <Border Background="#262626" CornerRadius="10">
+                <Border Background="Transparent" CornerRadius="0">
                     <Image RenderOptions.BitmapScalingMode="HighQuality" Source="/BedrockLauncher;component/resources/images/credits/carjem_logo.png" Grid.Row="0"></Image>
                 </Border>
                 <Border Grid.Row="1" BorderThickness="0,0,0,0" BorderBrush="{DynamicResource Seperator.Background}">
@@ -115,7 +147,7 @@
                     <RowDefinition></RowDefinition>
                     <RowDefinition Height="40"></RowDefinition>
                 </Grid.RowDefinitions>
-                <Border Background="#262626" CornerRadius="10">
+                <Border Background="Transparent" CornerRadius="0">
                     <Grid Height="150" Background="Transparent">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition ></ColumnDefinition>
@@ -152,7 +184,7 @@
                     <RowDefinition></RowDefinition>
                     <RowDefinition Height="40"></RowDefinition>
                 </Grid.RowDefinitions>
-                <Border Background="#262626" CornerRadius="10">
+                <Border Background="Transparent" CornerRadius="0">
                     <Grid Height="150" Background="Transparent">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition></ColumnDefinition>
@@ -181,7 +213,7 @@
                     <RowDefinition></RowDefinition>
                     <RowDefinition Height="40"></RowDefinition>
                 </Grid.RowDefinitions>
-                <Border Background="#262626" CornerRadius="10">
+                <Border Background="Transparent" CornerRadius="0">
                     <Grid Height="150" Background="Transparent">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition></ColumnDefinition>
@@ -210,7 +242,7 @@
                     <RowDefinition></RowDefinition>
                     <RowDefinition Height="40"></RowDefinition>
                 </Grid.RowDefinitions>
-                <Border Background="#262626" CornerRadius="10">
+                <Border Background="Transparent" CornerRadius="0">
                     <Grid Height="150" Background="Transparent">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition></ColumnDefinition>
@@ -239,7 +271,7 @@
                     <RowDefinition></RowDefinition>
                     <RowDefinition Height="40"></RowDefinition>
                 </Grid.RowDefinitions>
-                <Border Background="#262626" CornerRadius="10">
+                <Border Background="Transparent" CornerRadius="0">
                     <Grid Height="150" Background="Transparent">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition></ColumnDefinition>
@@ -269,7 +301,7 @@
                     <RowDefinition></RowDefinition>
                     <RowDefinition Height="40"></RowDefinition>
                 </Grid.RowDefinitions>
-                <Border Background="#262626" CornerRadius="10">
+                <Border Background="Transparent" CornerRadius="0">
 
                     <Grid Height="65" HorizontalAlignment="Center" Background="Transparent">
                         <Grid.ColumnDefinitions>
@@ -310,7 +342,7 @@
                     <RowDefinition></RowDefinition>
                     <RowDefinition Height="40"></RowDefinition>
                 </Grid.RowDefinitions>
-                <Border Background="#262626" CornerRadius="10">
+                <Border Background="Transparent" CornerRadius="0">
                     <Grid Height="65" Background="Transparent">
                         <Image Height="40" RenderOptions.BitmapScalingMode="HighQuality" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Source="/BedrockLauncher;component/resources/images/credits/mojang_logo.png"/>
                     </Grid>
@@ -337,14 +369,14 @@
             <RowDefinition></RowDefinition>
         </Grid.RowDefinitions>
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Margin="6,0,6,14">
-                <Border Background="#262626" CornerRadius="0" Padding="18" Margin="0,0,0,14" MinHeight="220">
+            <StackPanel Margin="42,24,42,20">
+                <Border Style="{StaticResource AboutCard}" Padding="18" Margin="0,0,0,14" MinHeight="220">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="250"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <Border Width="220" Height="170" HorizontalAlignment="Left" VerticalAlignment="Center" BorderBrush="#555555" BorderThickness="1">
+                        <Border Width="220" Height="170" HorizontalAlignment="Left" VerticalAlignment="Center" BorderBrush="#FF4A4A4A" BorderThickness="1">
                             <Image Source="/BedrockLauncher;component/resources/images/credits/carjem_logo.png" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
                         </Border>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
@@ -360,13 +392,13 @@
 
                 <TextBlock Text="{DynamicResource AboutPage_Role_Team}" FontWeight="Bold" FontSize="14" Foreground="White" FontFamily="/BedrockLauncher;component/#Noto Sans" Margin="0,0,0,5"/>
                 <UniformGrid Columns="2" Margin="-4,0,-4,10">
-                    <Border Background="#262626" CornerRadius="0" Padding="10" Margin="4" MinHeight="150">
+                    <Border Style="{StaticResource AboutCard}" Padding="10" Margin="4" MinHeight="150">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="156"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <Border Width="138" Height="118" HorizontalAlignment="Left" VerticalAlignment="Center" BorderBrush="#555555" BorderThickness="1">
+                            <Border Width="138" Height="118" HorizontalAlignment="Left" VerticalAlignment="Center" BorderBrush="#FF4A4A4A" BorderThickness="1">
                                 <Image Source="/BedrockLauncher;component/resources/images/credits/raythmc.png" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
                             </Border>
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
@@ -376,13 +408,13 @@
                             </StackPanel>
                         </Grid>
                     </Border>
-                    <Border Background="#262626" CornerRadius="0" Padding="10" Margin="4" MinHeight="150">
+                    <Border Style="{StaticResource AboutCard}" Padding="10" Margin="4" MinHeight="150">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="156"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <Border Width="138" Height="118" HorizontalAlignment="Left" VerticalAlignment="Center" BorderBrush="#555555" BorderThickness="1">
+                            <Border Width="138" Height="118" HorizontalAlignment="Left" VerticalAlignment="Center" BorderBrush="#FF4A4A4A" BorderThickness="1">
                                 <Image Source="/BedrockLauncher;component/resources/images/credits/mrmariix.png" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
                             </Border>
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
@@ -396,13 +428,13 @@
                             </StackPanel>
                         </Grid>
                     </Border>
-                    <Border Background="#262626" CornerRadius="0" Padding="10" Margin="4" MinHeight="150">
+                    <Border Style="{StaticResource AboutCard}" Padding="10" Margin="4" MinHeight="150">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="156"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <Border Width="138" Height="118" HorizontalAlignment="Left" VerticalAlignment="Center" BorderBrush="#555555" BorderThickness="1">
+                            <Border Width="138" Height="118" HorizontalAlignment="Left" VerticalAlignment="Center" BorderBrush="#FF4A4A4A" BorderThickness="1">
                                 <Image Source="/BedrockLauncher;component/resources/images/credits/MetalManeMc.jpg" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
                             </Border>
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
@@ -418,13 +450,13 @@
                             </StackPanel>
                         </Grid>
                     </Border>
-                    <Border Background="#262626" CornerRadius="0" Padding="10" Margin="4" MinHeight="150">
+                    <Border Style="{StaticResource AboutCard}" Padding="10" Margin="4" MinHeight="150">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="156"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <Border Width="138" Height="118" HorizontalAlignment="Left" VerticalAlignment="Center" BorderBrush="#555555" BorderThickness="1">
+                            <Border Width="138" Height="118" HorizontalAlignment="Left" VerticalAlignment="Center" BorderBrush="#FF4A4A4A" BorderThickness="1">
                                 <Image Source="/BedrockLauncher;component/resources/images/credits/DLazaridisGM.png" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
                             </Border>
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
@@ -437,13 +469,13 @@
                 </UniformGrid>
 
                 <TextBlock Text="{DynamicResource AboutPage_OriginallyDevelopedBy_Text}" FontWeight="Bold" FontSize="14" Foreground="White" FontFamily="/BedrockLauncher;component/#Noto Sans" Margin="0,0,0,5"/>
-                <Border Background="#262626" CornerRadius="0" Padding="12" Margin="0,0,0,10" MinHeight="150">
+                <Border Style="{StaticResource AboutCard}" Padding="12" Margin="0,0,0,10" MinHeight="150">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="170"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <Border Width="150" Height="120" HorizontalAlignment="Left" VerticalAlignment="Center" BorderBrush="#555555" BorderThickness="1">
+                        <Border Width="150" Height="120" HorizontalAlignment="Left" VerticalAlignment="Center" BorderBrush="#FF4A4A4A" BorderThickness="1">
                             <Image Source="/BedrockLauncher;component/resources/images/credits/xlynxx.jpg" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
                         </Border>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
@@ -460,13 +492,13 @@
 
                 <TextBlock Text="{DynamicResource AboutPage_SpecialThanks_Text}" FontWeight="Bold" FontSize="14" Foreground="White" FontFamily="/BedrockLauncher;component/#Noto Sans" Margin="0,0,0,5"/>
                 <UniformGrid Columns="2" Margin="-4,0,-4,10">
-                    <Border Background="#262626" CornerRadius="0" Padding="10" Margin="4" MinHeight="150">
+                    <Border Style="{StaticResource AboutCard}" Padding="10" Margin="4" MinHeight="150">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="156"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <Border Width="138" Height="118" HorizontalAlignment="Left" VerticalAlignment="Center" BorderBrush="#555555" BorderThickness="1">
+                            <Border Width="138" Height="118" HorizontalAlignment="Left" VerticalAlignment="Center" BorderBrush="#FF4A4A4A" BorderThickness="1">
                                 <Image Source="/BedrockLauncher;component/resources/images/credits/mcmrarm_icon.jfif" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
                             </Border>
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
@@ -480,13 +512,13 @@
                             </StackPanel>
                         </Grid>
                     </Border>
-                    <Border Background="#262626" CornerRadius="0" Padding="10" Margin="4" MinHeight="150">
+                    <Border Style="{StaticResource AboutCard}" Padding="10" Margin="4" MinHeight="150">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="156"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <Border Width="138" Height="118" HorizontalAlignment="Left" VerticalAlignment="Center" BorderBrush="#555555" BorderThickness="1">
+                            <Border Width="138" Height="118" HorizontalAlignment="Left" VerticalAlignment="Center" BorderBrush="#FF4A4A4A" BorderThickness="1">
                                 <Image Source="/BedrockLauncher;component/resources/images/credits/mojang_logo.png" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
                             </Border>
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
@@ -498,14 +530,14 @@
                     </Border>
                 </UniformGrid>
 
-                <Border Background="#262626" CornerRadius="0" Margin="0,6,0,0" Padding="10">
+                <Border Style="{StaticResource AboutCard}" Margin="0,14,0,0" Padding="18">
                     <StackPanel>
-                        <TextBlock Margin="0,0,0,4" Text="{DynamicResource GeneralSettingsScreen_UpdatesSubtitle}" Style="{DynamicResource HeaderTextblock}"/>
+                        <TextBlock Margin="0,0,0,4" Text="{DynamicResource GeneralSettingsScreen_UpdatesSubtitle}" Style="{DynamicResource SettingsSectionHeader}"/>
                         <TextBlock Margin="0,0,0,4" Foreground="White">
                             <Run Text="{DynamicResource AboutPage_CurrentBuild}"/>
                             <Run Text="{x:Static root:App.Version}"/>
                         </TextBlock>
-                        <TextBlock x:Name="UpdateMetaText" Margin="0,0,0,10" Foreground="#BDBDBD" FontSize="12" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="UpdateMetaText" Margin="0,0,0,10" Foreground="{DynamicResource SecondaryText.Foreground}" FontSize="12" TextWrapping="Wrap"/>
                         <CheckBox Margin="0,0,0,10" FontSize="13" Foreground="White" HorizontalAlignment="Left"
                                   IsChecked="{Binding Source={x:Static properties:LauncherSettings.Default}, Path=AutoUpdate}"
                                   Click="AutoUpdateCheckBox_Click"
@@ -516,18 +548,18 @@
                                     Style="{StaticResource AboutActionButton}"/>
                             <Button x:Name="ForceUpdateButton" Click="ForceUpdateButton_Click"
                                     Content="{DynamicResource LauncherNewsPage_GetUpdates}"
-                                    Style="{StaticResource AboutActionButton}"/>
+                                    Style="{StaticResource AboutPrimaryButton}"/>
                             <Button x:Name="OpenReleasesButton" Click="OpenReleasesButton_Click"
                                     Content="{DynamicResource AboutUtil_OpenReleases}"
-                                    Style="{StaticResource AboutActionButton}"/>
+                                    Style="{DynamicResource DialogButton_LightGray}" Height="30" Margin="0,0,8,8" FontSize="13"/>
                         </WrapPanel>
-                        <TextBlock x:Name="UpdateStatusText" Margin="0,2,0,0" Foreground="#D8D8D8" FontSize="13" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="UpdateStatusText" Margin="0,2,0,0" Foreground="{DynamicResource SecondaryText.Foreground}" FontSize="13" TextWrapping="Wrap"/>
                     </StackPanel>
                 </Border>
 
-                <Border Background="#262626" CornerRadius="0" Margin="0,6,0,0" Padding="10">
+                <Border Style="{StaticResource AboutCard}" Margin="0,14,0,0" Padding="18">
                     <StackPanel>
-                        <TextBlock Margin="0,0,0,8" Text="{DynamicResource AboutUtil_ToolsTitle}" Style="{DynamicResource HeaderTextblock}"/>
+                        <TextBlock Margin="0,0,0,8" Text="{DynamicResource AboutUtil_ToolsTitle}" Style="{DynamicResource SettingsSectionHeader}"/>
                         <WrapPanel>
                             <Button Click="OpenDataFolderButton_Click" Content="{DynamicResource AboutUtil_OpenDataFolder}" Style="{StaticResource AboutActionButton}"/>
                             <Button Click="OpenVersionsFolderButton_Click" Content="{DynamicResource AboutUtil_OpenVersionsFolder}" Style="{StaticResource AboutActionButton}"/>
@@ -538,14 +570,16 @@
                             <Button Click="CopyDiagnosticsButton_Click" Content="{DynamicResource AboutUtil_CopyDiagnostics}" Style="{StaticResource AboutActionButton}"/>
                             <Button x:Name="ClearCacheButton" Click="ClearCacheButton_Click" Content="{DynamicResource AboutUtil_ClearPackageCache}" Style="{StaticResource AboutActionButton}"/>
                         </WrapPanel>
-                        <TextBlock x:Name="StorageStatusText" Margin="0,2,0,0" Foreground="#BDBDBD" FontSize="12" TextWrapping="Wrap"/>
-                        <TextBlock x:Name="ToolsStatusText" Margin="0,4,0,0" Foreground="#D8D8D8" FontSize="13" TextWrapping="Wrap"/>
-                        <!-- Extra tools (auto-backup manager, theme switcher, disk
-                             usage, settings export/import, log viewer) are built
-                             in AboutPage.Tools.cs with ja/en strings in code. -->
-                        <StackPanel x:Name="ToolsExtraPanel" Margin="0,10,0,0"/>
+                        <TextBlock x:Name="StorageStatusText" Margin="0,2,0,0" Foreground="{DynamicResource SecondaryText.Foreground}" FontSize="12" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="ToolsStatusText" Margin="0,4,0,0" Foreground="{DynamicResource SecondaryText.Foreground}" FontSize="13" TextWrapping="Wrap"/>
                     </StackPanel>
                 </Border>
+
+                <!-- Extra tools (auto-backup manager, theme switcher, disk
+                     usage, settings export/import, log viewer) are built
+                     in AboutPage.Tools.cs with ja/en strings in code.
+                     Each section is its own AboutCard. -->
+                <StackPanel x:Name="ToolsExtraPanel"/>
             </StackPanel>
         </ScrollViewer>
     </Grid>

@@ -4,7 +4,7 @@
                     xmlns:i="http://schemas.microsoft.com/xaml/behaviors">
     
     <SolidColorBrush x:Key="ToolbarButton.Static.Background" Color="Transparent"/>
-    <SolidColorBrush x:Key="ToolbarButton.Static.Border" Color="#FF006431"/>
+    <SolidColorBrush x:Key="ToolbarButton.Static.Border" Color="#FF008542"/>
     <SolidColorBrush x:Key="ToolbarButton.Static.Foreground" Color="#FFCCCCCC"/>
     <SolidColorBrush x:Key="ToolbarButton.MouseOver.Foreground" Color="White"/>
     <SolidColorBrush x:Key="ToolbarButton.Selected.Foreground" Color="White"/>
@@ -36,14 +36,14 @@
         <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="Padding" Value="10,1"/>
         <Setter Property="FontFamily" Value="/BedrockLauncher;component/Resources/fonts/#Noto Sans"/>
-        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="FontSize" Value="15"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type ToggleButton}">
-                    <Grid x:Name="border" Background="{TemplateBinding Background}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" Margin="13,2,13,0">
+                    <Grid x:Name="border" Background="{TemplateBinding Background}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" Margin="8,2,8,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition></ColumnDefinition>
-                            <ColumnDefinition MaxWidth="100"></ColumnDefinition>
+                            <ColumnDefinition MaxWidth="300"></ColumnDefinition>
                             <ColumnDefinition></ColumnDefinition>
                         </Grid.ColumnDefinitions>
                         <Grid.RowDefinitions>
@@ -52,7 +52,7 @@
                         </Grid.RowDefinitions>
                         <ContentPresenter x:Name="contentPresenter" Grid.ColumnSpan="3" Grid.Column="0" Grid.Row="0" Focusable="False" RecognizesAccessKey="True" SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
                         <ContentPresenter x:Name="contentPresenter2" TextElement.FontWeight="Bold" Visibility="Hidden" Grid.ColumnSpan="3" Grid.Column="0" Grid.Row="0" Focusable="False" RecognizesAccessKey="True" SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
-                        <Grid x:Name="SelectorIndicator" Width="20" MaxWidth="0" Grid.Column="1" Grid.Row="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Focusable="False" Background="{TemplateBinding BorderBrush}"/>
+                        <Grid x:Name="SelectorIndicator" MaxWidth="0" Grid.Column="1" Grid.Row="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Focusable="False" Background="{TemplateBinding BorderBrush}"/>
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="true">
@@ -81,14 +81,14 @@
                             <Trigger.EnterActions>
                                 <BeginStoryboard>
                                     <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="SelectorIndicator" Storyboard.TargetProperty="MaxWidth" Duration="0:0:0.99" To="100" From="0"/>
+                                        <DoubleAnimation Storyboard.TargetName="SelectorIndicator" Storyboard.TargetProperty="MaxWidth" Duration="0:0:0.99" To="300" From="0"/>
                                     </Storyboard>
                                 </BeginStoryboard>
                             </Trigger.EnterActions>
                             <Trigger.ExitActions>
                                 <BeginStoryboard>
                                     <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="SelectorIndicator" Storyboard.TargetProperty="MaxWidth" Duration="0:0:0.0" From="100" To="0"/>
+                                        <DoubleAnimation Storyboard.TargetName="SelectorIndicator" Storyboard.TargetProperty="MaxWidth" Duration="0:0:0.0" From="300" To="0"/>
                                     </Storyboard>
                                 </BeginStoryboard>
                             </Trigger.ExitActions>

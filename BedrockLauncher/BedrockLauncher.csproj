@@ -833,6 +833,12 @@
 	  <Page Update="Resources\styles\values\variants\DialogButton_Colors_Red.xaml">
 	    <SubType>Designer</SubType>
 	  </Page>
+	  <Page Update="Resources\styles\values\variants\DialogButton_Colors_Yellow.xaml">
+	    <SubType>Designer</SubType>
+	  </Page>
+	  <Page Update="Resources\styles\values\variants\DialogButton_Colors_LightGray.xaml">
+	    <SubType>Designer</SubType>
+	  </Page>
 	  <Page Update="Resources\styles\variants\buttons\close_buttons.xaml">
 	    <SubType>Designer</SubType>
 	  </Page>

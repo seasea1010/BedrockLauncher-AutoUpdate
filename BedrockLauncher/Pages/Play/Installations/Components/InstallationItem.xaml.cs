@@ -32,7 +32,7 @@ namespace BedrockLauncher.Pages.Play.Installations.Components
             }
         }
 
-        public static readonly DependencyProperty ButtonPanelVisibilityProperty = DependencyProperty.Register("ButtonPanelVisibility", typeof(Visibility), typeof(InstallationItem), new PropertyMetadata(Visibility.Collapsed, new PropertyChangedCallback(ChangePanelVisibility)));
+        public static readonly DependencyProperty ButtonPanelVisibilityProperty = DependencyProperty.Register("ButtonPanelVisibility", typeof(Visibility), typeof(InstallationItem), new PropertyMetadata(Visibility.Visible, new PropertyChangedCallback(ChangePanelVisibility)));
 
         private static void ChangePanelVisibility(DependencyObject d, DependencyPropertyChangedEventArgs e)
         {

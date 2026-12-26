@@ -13,12 +13,12 @@
             <RowDefinition></RowDefinition>
         </Grid.RowDefinitions>
         <Border VerticalAlignment="Top" Height="84" Panel.ZIndex="1"
-            BorderBrush="Transparent"
-            BorderThickness="0,0,0,0"
+            BorderBrush="{DynamicResource ButtonSide.Focused.Background}"
+            BorderThickness="0,0,0,1"
             CornerRadius="0">
             <Grid Background="{DynamicResource Background.Primary}">
-                <Label Content="{DynamicResource GameTab_Title}" Margin="12,27,600,0" Style="{DynamicResource TabTitle}"/>
-                <StackPanel HorizontalAlignment="Left" Height="35" VerticalAlignment="Top" Orientation="Horizontal" Margin="5,49,0,0">
+                <Label Content="{DynamicResource GameTab_Title}" Margin="24,22,0,0" Style="{DynamicResource TabTitle}"/>
+                <StackPanel HorizontalAlignment="Left" Height="35" VerticalAlignment="Top" Orientation="Horizontal" Margin="16,47,0,0">
                     <ToggleButton x:Name="PlayButton" Width="Auto" Click="ButtonManager2" Content="{DynamicResource ResourceKey=GameTab_PlayButton_Text}" Style="{DynamicResource ToolbarButton}" IsChecked="True">
                         <ToggleButton.ToolTip>
                             <ToolTip Content="{DynamicResource GameTab_PlayButton_Text}"/>

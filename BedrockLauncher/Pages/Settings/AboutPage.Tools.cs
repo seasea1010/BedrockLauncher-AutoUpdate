@@ -14,6 +14,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 
 namespace BedrockLauncher.Pages.Settings
@@ -35,7 +36,8 @@ namespace BedrockLauncher.Pages.Settings
         private bool _extraToolsBusy;
         private StackPanel _autoBackupListPanel;
         private TextBlock _autoBackupStatus;
-        private WrapPanel _themePanel;
+        private UniformGrid _themePanel;
+        private StackPanel _currentSection;
         private TextBlock _themeStatus;
         private StackPanel _diskUsagePanel;
         private TextBlock _diskUsageStatus;
@@ -69,35 +71,68 @@ namespace BedrockLauncher.Pages.Settings
 
         // ---------- shared UI helpers ----------
 
+        // Each extra-tools section is its own card in the same look as the
+        // rest of the launcher: AboutCard (#282828 + #4A4A4A, from the
+        // General settings title card) with a HeaderTextblock heading.
+        // Section builders add their controls to _currentSection.
         private TextBlock SectionHeader(string text)
         {
-            var header = new TextBlock
+            var header = new TextBlock { Text = text, Margin = new Thickness(0, 0, 0, 10) };
+            if (TryFindResource("SettingsSectionHeader") is Style headerStyle)
+                header.Style = headerStyle;
+
+            _currentSection = new StackPanel();
+            var cardContent = new StackPanel();
+            cardContent.Children.Add(header);
+            cardContent.Children.Add(_currentSection);
+
+            var card = new Border
             {
-                Text = text,
-                FontWeight = FontWeights.Bold,
-                FontSize = 14,
-                Foreground = Brushes.White,
-                Margin = new Thickness(0, 12, 0, 6)
+                Padding = new Thickness(0, 18, 0, 0),
+                Margin = new Thickness(0, 22, 0, 0),
+                Child = cardContent
             };
-            ToolsExtraPanel.Children.Add(header);
+            if (TryFindResource("AboutCard") is Style cardStyle) card.Style = cardStyle;
+            ToolsExtraPanel.Children.Add(card);
             return header;
         }
 
-        private Button ToolButton(string text, RoutedEventHandler onClick)
+        private Button ToolButton(string text, RoutedEventHandler onClick, bool primary = false)
         {
             var button = new Button { Content = text };
-            if (TryFindResource("AboutActionButton") is Style style) button.Style = style;
+            string key = primary ? "AboutPrimaryButton" : "AboutActionButton";
+            if (TryFindResource(key) is Style style) button.Style = style;
             button.Click += onClick;
             return button;
         }
 
-        private static TextBlock StatusLine() => new TextBlock
+        private TextBlock StatusLine()
         {
-            Foreground = new SolidColorBrush(Color.FromRgb(0xD8, 0xD8, 0xD8)),
-            FontSize = 12,
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 2, 0, 0)
-        };
+            var line = new TextBlock
+            {
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 2, 0, 0)
+            };
+            // SecondaryText.Foreground (#C1C8C8) from base_values.xaml.
+            if (TryFindResource("SecondaryText.Foreground") is Brush brush)
+                line.Foreground = brush;
+            return line;
+        }
+
+        // A list row in the CardListViewItem look (#131313, square).
+        private Border ListRow(UIElement child)
+        {
+            var row = new Border
+            {
+                Padding = new Thickness(12, 8, 12, 8),
+                Margin = new Thickness(0, 0, 0, 4),
+                Child = child
+            };
+            if (TryFindResource("CardListViewItem.Static.Background") is Brush brush)
+                row.Background = brush;
+            return row;
+        }
 
         private void ShowError(TextBlock status, string title, Exception ex)
         {
@@ -131,11 +166,11 @@ namespace BedrockLauncher.Pages.Settings
                 (s, e) => RefreshAutoBackupList()));
             buttons.Children.Add(ToolButton(T("フォルダーを開く", "Open folder"),
                 (s, e) => OpenFolder(AutoBackupDirectory)));
-            ToolsExtraPanel.Children.Add(buttons);
+            _currentSection.Children.Add(buttons);
             _autoBackupStatus = StatusLine();
-            ToolsExtraPanel.Children.Add(_autoBackupStatus);
+            _currentSection.Children.Add(_autoBackupStatus);
             _autoBackupListPanel = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
-            ToolsExtraPanel.Children.Add(_autoBackupListPanel);
+            _currentSection.Children.Add(_autoBackupListPanel);
         }
 
         private sealed class AutoBackupEntry
@@ -197,41 +232,39 @@ namespace BedrockLauncher.Pages.Settings
 
                 foreach (var entry in entries)
                 {
-                    var row = new Grid { Margin = new Thickness(0, 2, 0, 2) };
+                    var row = new Grid();
                     row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                     row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                     row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-                    var label = new TextBlock
+                    var labelPanel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                    labelPanel.Children.Add(new TextBlock
                     {
-                        Text = entry.FileName + "   " +
-                               entry.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss") + "   " +
-                               FormatBytes(entry.Size),
+                        Text = entry.FileName,
                         Foreground = Brushes.White,
-                        FontSize = 12,
-                        TextWrapping = TextWrapping.Wrap,
-                        VerticalAlignment = VerticalAlignment.Center
-                    };
-                    Grid.SetColumn(label, 0);
-                    row.Children.Add(label);
+                        FontSize = 13,
+                        TextWrapping = TextWrapping.Wrap
+                    });
+                    var meta = StatusLine();
+                    meta.Text = entry.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss") +
+                                "   " + FormatBytes(entry.Size);
+                    labelPanel.Children.Add(meta);
+                    Grid.SetColumn(labelPanel, 0);
+                    row.Children.Add(labelPanel);
 
                     var restore = ToolButton(T("復元", "Restore"),
-                        async (s, e) => await RestoreAutoBackupAsync(entry));
+                        async (s, e) => await RestoreAutoBackupAsync(entry), primary: true);
                     restore.Margin = new Thickness(8, 0, 0, 0);
-                    restore.Padding = new Thickness(10, 3, 10, 3);
-                    restore.MinHeight = 26;
                     Grid.SetColumn(restore, 1);
                     row.Children.Add(restore);
 
                     var delete = ToolButton(T("削除", "Delete"),
                         (s, e) => DeleteAutoBackup(entry));
                     delete.Margin = new Thickness(6, 0, 0, 0);
-                    delete.Padding = new Thickness(10, 3, 10, 3);
-                    delete.MinHeight = 26;
                     Grid.SetColumn(delete, 2);
                     row.Children.Add(delete);
 
-                    _autoBackupListPanel.Children.Add(row);
+                    _autoBackupListPanel.Children.Add(ListRow(row));
                 }
             }
             catch (Exception ex)
@@ -525,10 +558,10 @@ namespace BedrockLauncher.Pages.Settings
         {
             SectionHeader(T("テーマのワンクリック切替（プレイ画面の背景）",
                 "One-click theme switch (play-screen background)"));
-            _themePanel = new WrapPanel();
-            ToolsExtraPanel.Children.Add(_themePanel);
+            _themePanel = new UniformGrid { Columns = 3, Margin = new Thickness(0, 0, -8, 0) };
+            _currentSection.Children.Add(_themePanel);
             _themeStatus = StatusLine();
-            ToolsExtraPanel.Children.Add(_themeStatus);
+            _currentSection.Children.Add(_themeStatus);
         }
 
         private void RefreshThemeButtons()
@@ -578,7 +611,38 @@ namespace BedrockLauncher.Pages.Settings
         private void AddThemeButton(string tag, string label, string current)
         {
             bool isCurrent = string.Equals(tag, current, StringComparison.Ordinal);
-            var button = ToolButton((isCurrent ? "● " : "") + label, (s, e) =>
+            var content = new StackPanel { Orientation = Orientation.Horizontal };
+            if (isCurrent)
+            {
+                var dot = new TextBlock
+                {
+                    Text = "● ",
+                    FontSize = 13,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                // DialogButton green (#0DD166 hover / checked green family).
+                if (TryFindResource("OptionMark.MouseOver.Checked.Background") is Brush green)
+                    dot.Foreground = green;
+                content.Children.Add(dot);
+            }
+            content.Children.Add(new TextBlock
+            {
+                Text = label,
+                FontSize = 13,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            var button = new Button { Content = content, ToolTip = label };
+            if (TryFindResource("AboutThemeButton") is Style themeStyle)
+                button.Style = themeStyle;
+            if (isCurrent)
+            {
+                // CardListViewItem selected look: #262626 + white border.
+                if (TryFindResource("CardListViewItem.SelectedActive.Background") is Brush bg)
+                    button.Background = bg;
+                button.BorderBrush = Brushes.White;
+            }
+            button.Click += (s, e) =>
             {
                 try
                 {
@@ -593,11 +657,7 @@ namespace BedrockLauncher.Pages.Settings
                     ShowError(_themeStatus,
                         T("テーマの切り替えに失敗しました", "Could not switch the theme"), ex);
                 }
-            });
-            button.Padding = new Thickness(10, 4, 10, 4);
-            button.MinHeight = 28;
-            if (isCurrent)
-                button.Background = new SolidColorBrush(Color.FromRgb(0x2F, 0x6B, 0x2F));
+            };
             _themePanel.Children.Add(button);
         }
 
@@ -610,14 +670,14 @@ namespace BedrockLauncher.Pages.Settings
             SectionHeader(T("ディスク使用量の内訳", "Disk usage breakdown"));
             var buttons = new WrapPanel();
             buttons.Children.Add(ToolButton(T("使用量を計算", "Calculate usage"),
-                async (s, e) => await RefreshDiskUsageAsync()));
-            ToolsExtraPanel.Children.Add(buttons);
+                async (s, e) => await RefreshDiskUsageAsync(), primary: true));
+            _currentSection.Children.Add(buttons);
             _diskUsageStatus = StatusLine();
             _diskUsageStatus.Text = T("「使用量を計算」を押すと、バージョン別・起動構成別に集計します。",
                 "Press \"Calculate usage\" to total sizes per version and per installation.");
-            ToolsExtraPanel.Children.Add(_diskUsageStatus);
+            _currentSection.Children.Add(_diskUsageStatus);
             _diskUsagePanel = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
-            ToolsExtraPanel.Children.Add(_diskUsagePanel);
+            _currentSection.Children.Add(_diskUsagePanel);
         }
 
         private async Task RefreshDiskUsageAsync()
@@ -685,7 +745,7 @@ namespace BedrockLauncher.Pages.Settings
                     {
                         Text = label,
                         Foreground = Brushes.White,
-                        FontSize = 12,
+                        FontSize = 13,
                         TextTrimming = TextTrimming.CharacterEllipsis,
                         ToolTip = label,
                         VerticalAlignment = VerticalAlignment.Center
@@ -694,13 +754,18 @@ namespace BedrockLauncher.Pages.Settings
                     row.Children.Add(name);
 
                     var barHost = new Grid { VerticalAlignment = VerticalAlignment.Center };
+                    var track = new Border { Height = 14 };
+                    if (TryFindResource("CardListViewItem.Static.Background") is Brush trackBrush)
+                        track.Background = trackBrush;
+                    barHost.Children.Add(track);
                     var bar = new Border
                     {
                         Height = 14,
-                        HorizontalAlignment = HorizontalAlignment.Left,
-                        Background = new SolidColorBrush(Color.FromRgb(0x3C, 0x85, 0x27)),
-                        CornerRadius = new CornerRadius(2)
+                        HorizontalAlignment = HorizontalAlignment.Left
                     };
+                    // Checked-option green (#008542) from base_values.xaml.
+                    if (TryFindResource("OptionMark.Static.Checked.Background") is Brush fillBrush)
+                        bar.Background = fillBrush;
                     // Width follows the host width once laid out.
                     barHost.SizeChanged += (s, e) =>
                     {
@@ -714,11 +779,12 @@ namespace BedrockLauncher.Pages.Settings
                     var size = new TextBlock
                     {
                         Text = FormatBytes(bytes),
-                        Foreground = new SolidColorBrush(Color.FromRgb(0xD8, 0xD8, 0xD8)),
                         FontSize = 12,
                         HorizontalAlignment = HorizontalAlignment.Right,
                         VerticalAlignment = VerticalAlignment.Center
                     };
+                    if (TryFindResource("SecondaryText.Foreground") is Brush sizeBrush)
+                        size.Foreground = sizeBrush;
                     Grid.SetColumn(size, 2);
                     row.Children.Add(size);
 
@@ -761,15 +827,15 @@ namespace BedrockLauncher.Pages.Settings
             SectionHeader(T("設定のエクスポート／インポート", "Export / import settings"));
             var buttons = new WrapPanel();
             buttons.Children.Add(ToolButton(T("設定をエクスポート", "Export settings"),
-                (s, e) => ExportSettings()));
+                (s, e) => ExportSettings(), primary: true));
             buttons.Children.Add(ToolButton(T("設定をインポート", "Import settings"),
                 (s, e) => ImportSettings()));
-            ToolsExtraPanel.Children.Add(buttons);
+            _currentSection.Children.Add(buttons);
             var note = StatusLine();
             note.Text = T(
                 "settings.json・言語設定・プロフィール一覧（user_profile.json）だけを zip に入れます。トークン類は含まれません。",
                 "The zip contains only settings.json, the language choice and the profile list (user_profile.json). No tokens are included.");
-            ToolsExtraPanel.Children.Add(note);
+            _currentSection.Children.Add(note);
         }
 
         private void ExportSettings()
@@ -963,6 +1029,7 @@ namespace BedrockLauncher.Pages.Settings
             _logCombo = new ComboBox
             {
                 MinWidth = 340,
+                Height = 30,
                 Margin = new Thickness(0, 0, 8, 8),
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -974,7 +1041,7 @@ namespace BedrockLauncher.Pages.Settings
                 (s, e) => CopyLogContents()));
             buttons.Children.Add(ToolButton(T("フォルダーを開く", "Open folder"),
                 (s, e) => OpenFolder(LogsDirectory)));
-            ToolsExtraPanel.Children.Add(buttons);
+            _currentSection.Children.Add(buttons);
 
             _logTextBox = new TextBox
             {
@@ -982,17 +1049,21 @@ namespace BedrockLauncher.Pages.Settings
                 Height = 220,
                 FontFamily = new FontFamily("Consolas"),
                 FontSize = 11,
-                Background = new SolidColorBrush(Color.FromRgb(0x1E, 0x1E, 0x1E)),
-                Foreground = new SolidColorBrush(Color.FromRgb(0xE0, 0xE0, 0xE0)),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(0x5C, 0x5C, 0x5C)),
+                Padding = new Thickness(10, 8, 10, 8),
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
                 TextWrapping = TextWrapping.NoWrap,
                 AcceptsReturn = true
             };
-            ToolsExtraPanel.Children.Add(_logTextBox);
+            if (TryFindResource("TextBox.Static.Background") is Brush logBg)
+                _logTextBox.Background = logBg;
+            if (TryFindResource("PrimaryText.Foreground") is Brush logFg)
+                _logTextBox.Foreground = logFg;
+            _logTextBox.BorderBrush = new SolidColorBrush(Color.FromRgb(0x4A, 0x4A, 0x4A));
+            _logTextBox.BorderThickness = new Thickness(1);
+            _currentSection.Children.Add(_logTextBox);
             _logStatus = StatusLine();
-            ToolsExtraPanel.Children.Add(_logStatus);
+            _currentSection.Children.Add(_logStatus);
         }
 
         private void RefreshLogList()

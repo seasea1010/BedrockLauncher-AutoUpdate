@@ -21,7 +21,7 @@ using System.Windows;
 
 [assembly: ThemeInfo(ResourceDictionaryLocation.None, ResourceDictionaryLocation.SourceAssembly)]
 
-[assembly: AssemblyVersion("2026.12.26.50")]
+[assembly: AssemblyVersion("2026.12.26.61")]
 
 
 [assembly: NeutralResourcesLanguage("en-US")]

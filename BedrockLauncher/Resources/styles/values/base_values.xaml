@@ -137,7 +137,7 @@
     <SolidColorBrush x:Key="TextBox.MouseOver.Border" Color="#FF0E0E0E"/>
     <SolidColorBrush x:Key="TextBox.MouseOver.Background" Color="#FF0E0E0E"/>
 
-    <SolidColorBrush x:Key="TextBox.Focus.Border" Color="White"/>
+    <SolidColorBrush x:Key="TextBox.Focus.Border" Color="#FF008542"/>
     <SolidColorBrush x:Key="TextBox.Focus.Background" Color="#FF0E0E0E"/>
 
     <SolidColorBrush x:Key="TextBox.SelectionBrush" Color="#FF035511"/>
@@ -249,7 +249,7 @@
 
     <SolidColorBrush x:Key="ContentMenu.Static.Background" Color="#131313"/>
     <SolidColorBrush x:Key="ContentMenu.Static.Foreground" Color="White"/>
-    <SolidColorBrush x:Key="ContentMenu.Static.BorderBrush" Color="#131313"/>
+    <SolidColorBrush x:Key="ContentMenu.Static.BorderBrush" Color="White"/>
     <SolidColorBrush x:Key="ContentMenu.MenuTPL.Background" Color="#131313"/>
     <SolidColorBrush x:Key="ContextMenu.Selected.Background" Color="#FF008542"/>
     <SolidColorBrush x:Key="ContextMenu.Checked.Glyph" Color="White"/>
@@ -298,9 +298,9 @@
 
     <!--#region Sidebar Button -->
 
-    <Color x:Key="ButtonSide.MainBackground">#262626</Color>
-    <SolidColorBrush x:Key="ButtonSide.Static.Background" Color="#262626"/>
-    <SolidColorBrush x:Key="ButtonSide.Static.Border" Color="#262626"/>
+    <Color x:Key="ButtonSide.MainBackground">#202020</Color>
+    <SolidColorBrush x:Key="ButtonSide.Static.Background" Color="#202020"/>
+    <SolidColorBrush x:Key="ButtonSide.Static.Border" Color="#202020"/>
     <SolidColorBrush x:Key="ButtonSide.Static.Foreground" Color="White"/>
     <Color x:Key="ButtonSide.MouseOver.Background">#FF353535</Color>
     <Color x:Key="ButtonSide.MouseOver.Border">#FF353535</Color>
@@ -309,6 +309,8 @@
     <SolidColorBrush x:Key="ButtonSide.Disabled.Background" Color="Transparent"/>
     <SolidColorBrush x:Key="ButtonSide.Disabled.Border" Color="#FFADB2B5"/>
     <SolidColorBrush x:Key="ButtonSide.Disabled.Foreground" Color="#FF838383"/>
+    <SolidColorBrush x:Key="ButtonSide.Selected.Background" Color="#333333"/>
+    <SolidColorBrush x:Key="ButtonSide.Selected.Border" Color="#333333"/>
     <SolidColorBrush x:Key="ButtonSide.Focused.Border" Color="#3C3C3C"/>
     <SolidColorBrush x:Key="ButtonSide.Focused.Background" Color="#3C3C3C"/>
 

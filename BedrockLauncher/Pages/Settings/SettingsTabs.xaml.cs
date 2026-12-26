@@ -1,4 +1,5 @@
 ﻿using BedrockLauncher.Pages.Settings.General;
+using System.Globalization;
 using BedrockLauncher.Pages.Settings.Versions;
 using BedrockLauncher.UI.Components;
 using System;
@@ -25,12 +26,17 @@ namespace BedrockLauncher.Pages.Settings
         public GeneralSettingsPage generalSettingsPage = new GeneralSettingsPage();
         public VersionsPage versionsSettingsPage = new VersionsPage();
         public AboutPage aboutPage = new AboutPage();
+        public AchievementsPage achievementsPage = new AchievementsPage();
 
         private Navigator Navigator { get; set; } = new Navigator();
 
         public SettingsTabs()
         {
             InitializeComponent();
+            bool ja = CultureInfo.CurrentUICulture
+                .TwoLetterISOLanguageName == "ja";
+            AchievementsButton.Content = ja ? "実績" : "Achievements";
+            AchievementsToolTip.Content = AchievementsButton.Content;
             ButtonManager_Base(GeneralButton.Name);
         }
 
@@ -44,7 +50,8 @@ namespace BedrockLauncher.Pages.Settings
             List<ToggleButton> toggleButtons = new List<ToggleButton>() {
                 GeneralButton,
                 VersionsButton,
-                AboutButton
+                AboutButton,
+                AchievementsButton
                                                                       };
 
             foreach (ToggleButton button in toggleButtons) { button.IsChecked = false; }
@@ -68,6 +75,7 @@ namespace BedrockLauncher.Pages.Settings
             if (senderName == GeneralButton.Name) NavigateToGeneralPage();
             else if (senderName == VersionsButton.Name) NavigateToVersionsPage();
             else if (senderName == AboutButton.Name) NavigateToAboutPage();
+            else if (senderName == AchievementsButton.Name) NavigateToAchievementsPage();
         });
 
         public void NavigateToGeneralPage()
@@ -86,6 +94,12 @@ namespace BedrockLauncher.Pages.Settings
         {
             Navigator.UpdatePageIndex(2);
             Task.Run(() => Navigator.Navigate(SettingsScreenFrame, aboutPage));
+        }
+
+        public void NavigateToAchievementsPage()
+        {
+            Navigator.UpdatePageIndex(3);
+            Task.Run(() => Navigator.Navigate(SettingsScreenFrame, achievementsPage));
         }
 
         #endregion

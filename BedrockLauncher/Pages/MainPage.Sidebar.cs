@@ -31,7 +31,8 @@ namespace BedrockLauncher.Pages
         private static string ST(string ja, string en) => SidebarJa ? ja : en;
 
         private StackPanel _sidebarBody;
-        private TextBlock _sbLastPlayed, _sbPlayTime, _sbUpdate, _sbDisk, _sbEggs, _sbTip, _sbClock;
+        private TextBlock _sbLastPlayed, _sbLastPlayedDate, _sbPlayTime, _sbUpdate, _sbDisk, _sbEggs, _sbTip, _sbClock;
+        private Grid _sbPlayTimeRow;
         private Button _sbPlayButton, _sbCollapseButton;
         private BLProfile _sbLastProfile;
         private BLInstallation _sbLastInstallation;
@@ -49,11 +50,21 @@ namespace BedrockLauncher.Pages
             {
                 _sbCollapsed = LoadSidebarCollapsed();
 
-                var root = new StackPanel { Margin = new Thickness(8, 4, 8, 8) };
+                var root = new StackPanel();
 
-                _sbCollapseButton = MakeSidebarButton(
-                    _sbCollapsed ? "▸ " + ST("情報", "Info") : "▾ " + ST("情報", "Info"));
+                // Collapse row in the sidebar-button look: ButtonSide
+                // background (#202020, same as the sidebar) with the
+                // generic button template's #353535 hover.
+                _sbCollapseButton = MakeSidebarButton(null);
+                if (TryFindResource("ButtonSide.Static.Background") is Brush sideBg)
+                    _sbCollapseButton.Background = sideBg;
+                if (TryFindResource("ButtonSide.Static.Border") is Brush sideBorder)
+                    _sbCollapseButton.BorderBrush = sideBorder;
+                _sbCollapseButton.Height = 36;
                 _sbCollapseButton.HorizontalAlignment = HorizontalAlignment.Stretch;
+                _sbCollapseButton.HorizontalContentAlignment = HorizontalAlignment.Left;
+                _sbCollapseButton.FontSize = 13;
+                _sbCollapseButton.FontWeight = FontWeights.Bold;
                 _sbCollapseButton.Click += (s, e) =>
                 {
                     _sbCollapsed = !_sbCollapsed;
@@ -62,45 +73,70 @@ namespace BedrockLauncher.Pages
                 };
                 root.Children.Add(_sbCollapseButton);
 
-                _sidebarBody = new StackPanel();
+                _sidebarBody = new StackPanel { Margin = new Thickness(14, 2, 14, 12) };
 
-                _sbClock = MakeSidebarText(12, true);
+                _sbClock = MakeSidebarText(11, false, secondary: true);
                 _sidebarBody.Children.Add(_sbClock);
+                _sidebarBody.Children.Add(MakeSidebarDivider());
 
                 _sidebarBody.Children.Add(MakeSidebarHeader(ST("最後に遊んだ", "Last played")));
-                _sbLastPlayed = MakeSidebarText(11, false);
+                _sbLastPlayed = MakeSidebarText(13, true);
                 _sidebarBody.Children.Add(_sbLastPlayed);
-                _sbPlayButton = MakeSidebarButton("▶ " + ST("プレイ", "Play"));
-                _sbPlayButton.Background = new SolidColorBrush(Color.FromRgb(0x3C, 0x85, 0x27));
+                _sbLastPlayedDate = MakeSidebarText(11, false, secondary: true);
+                _sidebarBody.Children.Add(_sbLastPlayedDate);
+                // The launcher's own green play button (image panels).
+                _sbPlayButton = new Button
+                {
+                    Content = ST("プレイ", "Play"),
+                    Height = 40,
+                    FontSize = 18,
+                    Margin = new Thickness(0, 8, 0, 0),
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    Cursor = Cursors.Hand,
+                };
+                if (TryFindResource("BigGreenButton") is Style playStyle)
+                    _sbPlayButton.Style = playStyle;
                 _sbPlayButton.Click += (s, e) => SidebarQuickPlay();
                 _sidebarBody.Children.Add(_sbPlayButton);
 
-                _sbPlayTime = MakeSidebarText(11, false);
-                _sidebarBody.Children.Add(_sbPlayTime);
+                _sidebarBody.Children.Add(MakeSidebarDivider());
+                _sbPlayTime = MakeSidebarText(12, false);
+                _sbPlayTimeRow = MakeSidebarStatRow(ST("累計プレイ時間", "Total play time"), _sbPlayTime);
+                _sidebarBody.Children.Add(_sbPlayTimeRow);
+                _sbDisk = MakeSidebarText(12, false);
+                _sidebarBody.Children.Add(MakeSidebarStatRow(ST("使用量", "Disk usage"), _sbDisk));
+                _sbEggs = MakeSidebarText(12, false);
+                var eggsRow = MakeSidebarStatRow("EasterEgg", _sbEggs);
+                eggsRow.ToolTip = ST("Ctrl+Shift+E で一覧", "Ctrl+Shift+E for the list");
+                _sidebarBody.Children.Add(eggsRow);
 
-                _sbUpdate = MakeSidebarText(11, false);
+                _sidebarBody.Children.Add(MakeSidebarDivider());
+                _sbUpdate = MakeSidebarText(11, false, secondary: true);
+                _sbUpdate.LineHeight = 16;
                 _sbUpdate.Cursor = Cursors.Hand;
                 _sbUpdate.ToolTip = ST("設定を開く", "Open settings");
                 _sbUpdate.MouseLeftButtonUp += (s, e) => { try { NavigateToSettings(); } catch { } };
                 _sidebarBody.Children.Add(_sbUpdate);
 
-                _sbDisk = MakeSidebarText(11, false);
-                _sidebarBody.Children.Add(_sbDisk);
-
-                _sbEggs = MakeSidebarText(11, false);
-                _sbEggs.ToolTip = ST("Ctrl+Shift+E で一覧", "Ctrl+Shift+E for the list");
-                _sidebarBody.Children.Add(_sbEggs);
-
                 _sidebarBody.Children.Add(MakeSidebarHeader(ST("ヒント", "Tip")));
-                _sbTip = MakeSidebarText(11, false);
-                _sbTip.Cursor = Cursors.Hand;
-                _sbTip.ToolTip = ST("クリックで次のヒント", "Click for the next tip");
-                _sbTip.MouseLeftButtonUp += (s, e) =>
+                _sbTip = MakeSidebarText(11, false, secondary: true);
+                _sbTip.LineHeight = 16;
+                var tipCard = new Border
+                {
+                    Padding = new Thickness(10, 8, 10, 8),
+                    Cursor = Cursors.Hand,
+                    ToolTip = ST("クリックで次のヒント", "Click for the next tip"),
+                    Child = _sbTip,
+                };
+                // CardListViewItem background (#131313) from base_values.xaml.
+                if (TryFindResource("CardListViewItem.Static.Background") is Brush tipBrush)
+                    tipCard.Background = tipBrush;
+                tipCard.MouseLeftButtonUp += (s, e) =>
                 {
                     _sbTipIndex = (_sbTipIndex + 1) % Tips.Length;
                     RefreshSidebarTip();
                 };
-                _sidebarBody.Children.Add(_sbTip);
+                _sidebarBody.Children.Add(tipCard);
 
                 root.Children.Add(_sidebarBody);
                 SidebarPanelHost.Child = root;
@@ -126,39 +162,72 @@ namespace BedrockLauncher.Pages
             if (_sidebarBody != null)
                 _sidebarBody.Visibility = _sbCollapsed ? Visibility.Collapsed : Visibility.Visible;
             if (_sbCollapseButton != null)
-                _sbCollapseButton.Content =
-                    (_sbCollapsed ? "▸ " : "▾ ") + ST("情報", "Info");
+                _sbCollapseButton.Content = new TextBlock
+                {
+                    Text = (_sbCollapsed ? "▸ " : "▾ ") + ST("情報", "Info"),
+                    Margin = new Thickness(14, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    FontFamily = new FontFamily("/BedrockLauncher;component/Resources/fonts/#Noto Sans"),
+                };
         }
 
-        private static TextBlock MakeSidebarText(double size, bool bold) => new TextBlock
+        private TextBlock MakeSidebarText(double size, bool bold, bool secondary = false)
         {
-            FontSize = size,
-            FontWeight = bold ? FontWeights.Bold : FontWeights.Normal,
-            Foreground = Brushes.White,
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(2, 2, 2, 2),
-            FontFamily = new FontFamily("/BedrockLauncher;component/Resources/fonts/#Noto Sans"),
-        };
-
-        private static TextBlock MakeSidebarHeader(string text)
-        {
-            var t = MakeSidebarText(10, true);
-            t.Text = text;
-            t.Foreground = new SolidColorBrush(Color.FromRgb(0xC1, 0xC8, 0xC8));
-            t.Margin = new Thickness(2, 8, 2, 0);
+            var t = new TextBlock
+            {
+                FontSize = size,
+                FontWeight = bold ? FontWeights.Bold : FontWeights.Normal,
+                TextWrapping = TextWrapping.Wrap,
+                FontFamily = new FontFamily("/BedrockLauncher;component/Resources/fonts/#Noto Sans"),
+            };
+            string key = secondary ? "SecondaryText.Foreground" : "PrimaryText.Foreground";
+            if (TryFindResource(key) is Brush brush) t.Foreground = brush;
+            else t.Foreground = Brushes.White;
             return t;
+        }
+
+        private TextBlock MakeSidebarHeader(string text)
+        {
+            var t = new TextBlock { Text = text, Margin = new Thickness(0, 12, 0, 4) };
+            if (TryFindResource("HeaderTextblock") is Style style) t.Style = style;
+            return t;
+        }
+
+        private Border MakeSidebarDivider()
+        {
+            var d = new Border
+            {
+                BorderThickness = new Thickness(0, 1, 0, 0),
+                Margin = new Thickness(0, 10, 0, 2),
+            };
+            if (TryFindResource("Seperator.Background") is Brush brush)
+                d.BorderBrush = brush;
+            return d;
+        }
+
+        // Label left (secondary), value right (white), like the official
+        // launcher's settings rows.
+        private Grid MakeSidebarStatRow(string label, TextBlock value)
+        {
+            var row = new Grid { Margin = new Thickness(0, 3, 0, 3) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var labelBlock = MakeSidebarText(11, false, secondary: true);
+            labelBlock.Text = label;
+            labelBlock.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(labelBlock, 0);
+            row.Children.Add(labelBlock);
+            value.HorizontalAlignment = HorizontalAlignment.Right;
+            value.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(value, 1);
+            row.Children.Add(value);
+            return row;
         }
 
         private static Button MakeSidebarButton(string text) => new Button
         {
             Content = text,
             Foreground = Brushes.White,
-            Background = new SolidColorBrush(Color.FromRgb(0x33, 0x33, 0x33)),
-            BorderBrush = new SolidColorBrush(Color.FromRgb(0x55, 0x55, 0x55)),
-            BorderThickness = new Thickness(1),
-            Padding = new Thickness(8, 4, 8, 4),
-            Margin = new Thickness(2, 3, 2, 3),
-            HorizontalAlignment = HorizontalAlignment.Left,
             FontFamily = new FontFamily("/BedrockLauncher;component/Resources/fonts/#Noto Sans"),
             FontSize = 11,
             Cursor = Cursors.Hand,
@@ -206,16 +275,20 @@ namespace BedrockLauncher.Pages
                 if (_sbLastInstallation == null)
                 {
                     _sbLastPlayed.Text = ST("まだありません", "Nothing yet");
+                    _sbLastPlayedDate.Visibility = Visibility.Collapsed;
                     _sbPlayButton.Visibility = Visibility.Collapsed;
                     return;
                 }
-                _sbLastPlayed.Text = _sbLastInstallation.DisplayName_Full + "\n" +
+                _sbLastPlayed.Text = _sbLastInstallation.DisplayName_Full;
+                _sbLastPlayedDate.Text =
                     _sbLastInstallation.LastPlayed.ToString("yyyy/MM/dd HH:mm");
+                _sbLastPlayedDate.Visibility = Visibility.Visible;
                 _sbPlayButton.Visibility = Visibility.Visible;
             }
             catch
             {
                 _sbLastPlayed.Visibility = Visibility.Collapsed;
+                if (_sbLastPlayedDate != null) _sbLastPlayedDate.Visibility = Visibility.Collapsed;
                 _sbPlayButton.Visibility = Visibility.Collapsed;
             }
         }
@@ -245,20 +318,20 @@ namespace BedrockLauncher.Pages
             try
             {
                 string path = Path.Combine(AppContext.BaseDirectory, "data", "playtime.json");
-                if (!File.Exists(path)) { _sbPlayTime.Visibility = Visibility.Collapsed; return; }
+                if (!File.Exists(path)) { _sbPlayTimeRow.Visibility = Visibility.Collapsed; return; }
                 var root = JObject.Parse(File.ReadAllText(path));
                 long seconds = (root["entries"] as JArray)?
                     .Sum(e => e.Value<long?>("totalSeconds") ?? 0) ?? 0;
-                if (seconds <= 0) { _sbPlayTime.Visibility = Visibility.Collapsed; return; }
+                if (seconds <= 0) { _sbPlayTimeRow.Visibility = Visibility.Collapsed; return; }
                 var span = TimeSpan.FromSeconds(seconds);
-                _sbPlayTime.Visibility = Visibility.Visible;
-                _sbPlayTime.Text = ST("累計プレイ時間: ", "Total play time: ") +
+                _sbPlayTimeRow.Visibility = Visibility.Visible;
+                _sbPlayTime.Text =
                     (span.TotalHours >= 1
                         ? string.Format(ST("{0}時間{1}分", "{0}h {1}m"),
                             (int)span.TotalHours, span.Minutes)
                         : string.Format(ST("{0}分", "{0}m"), Math.Max(1, (int)span.TotalMinutes)));
             }
-            catch { _sbPlayTime.Visibility = Visibility.Collapsed; }
+            catch { if (_sbPlayTimeRow != null) _sbPlayTimeRow.Visibility = Visibility.Collapsed; }
         }
 
         private void RefreshSidebarUpdate()
@@ -272,20 +345,24 @@ namespace BedrockLauncher.Pages
                 {
                     _sbUpdate.Text = ST("ビルド ", "Build ") + current + "\n" +
                         ST("本家最新: 未確認", "Latest release: unchecked");
-                    _sbUpdate.Foreground = Brushes.White;
+                    if (TryFindResource("SecondaryText.Foreground") is Brush sb)
+                        _sbUpdate.Foreground = sb;
+                    _sbUpdate.FontWeight = FontWeights.Normal;
                 }
                 else if (AutoUpdatePlanner.IsNewer(current, latest))
                 {
                     _sbUpdate.Text = "↑ " + ST("更新あり: ", "Update available: ") + latest +
                         "\n" + ST("現在 ", "Current ") + current;
-                    _sbUpdate.Foreground = new SolidColorBrush(Color.FromRgb(0x0D, 0xD1, 0x66));
+                    if (TryFindResource("OptionMark.MouseOver.Checked.Background") is Brush gb)
+                        _sbUpdate.Foreground = gb;
                     _sbUpdate.FontWeight = FontWeights.Bold;
                 }
                 else
                 {
                     _sbUpdate.Text = ST("ビルド ", "Build ") + current + "\n" +
                         ST("本家最新: ", "Latest release: ") + latest;
-                    _sbUpdate.Foreground = Brushes.White;
+                    if (TryFindResource("SecondaryText.Foreground") is Brush sb2)
+                        _sbUpdate.Foreground = sb2;
                     _sbUpdate.FontWeight = FontWeights.Normal;
                 }
             }
@@ -302,7 +379,7 @@ namespace BedrockLauncher.Pages
                 string installations = MainDataModel.Default.FilePaths.InstallersFolder;
                 long bytes = await Task.Run(() =>
                     DirectorySizeNoLinks(versions) + DirectorySizeNoLinks(installations));
-                _sbDisk.Text = ST("使用量: ", "Disk usage: ") + FormatBytes(bytes);
+                _sbDisk.Text = FormatBytes(bytes);
             }
             catch { _sbDisk.Visibility = Visibility.Collapsed; }
             finally { _sbDiskBusy = false; }
@@ -362,7 +439,7 @@ namespace BedrockLauncher.Pages
                     var root = JObject.Parse(File.ReadAllText(path));
                     count = (root["discovered"] as JArray)?.Count ?? 0;
                 }
-                _sbEggs.Text = "EasterEgg " + Math.Min(count, Handlers.EasterEggs.TotalCount) + "/" + Handlers.EasterEggs.TotalCount;
+                _sbEggs.Text = Math.Min(count, Handlers.EasterEggs.TotalCount) + "/" + Handlers.EasterEggs.TotalCount;
             }
             catch { _sbEggs.Visibility = Visibility.Collapsed; }
         }

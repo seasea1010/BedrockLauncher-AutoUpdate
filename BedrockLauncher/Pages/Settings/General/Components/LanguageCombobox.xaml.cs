@@ -51,6 +51,19 @@ namespace BedrockLauncher.Pages.Settings.General.Components
                 : autoName;
             items.Insert(0, auto);
 
+            // Official-launcher display format: "日本語 - 日本" instead of
+            // "日本語（日本）" (display only; locales are untouched).
+            foreach (var item in items)
+            {
+                if (string.IsNullOrEmpty(item.Name) ||
+                    item.Locale == BedrockLauncher.Localization.Language
+                        .LanguageManager.AutoLocale) continue;
+                item.Name = item.Name
+                    .Replace("（", " - ").Replace("）", string.Empty)
+                    .Replace(" (", " - ").Replace(")", string.Empty)
+                    .Trim();
+            }
+
             string saved = BedrockLauncher.Localization.Language.LanguageManager.SavedLanguage;
             bool savedIsAuto = string.IsNullOrWhiteSpace(saved) || saved == "none" ||
                                saved == BedrockLauncher.Localization.Language.LanguageManager.AutoLocale;

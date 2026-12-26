@@ -97,7 +97,7 @@
                 </Grid>
             </Grid>
         </Border>
-        <StackPanel HorizontalAlignment="Left" Height="35" VerticalAlignment="Bottom" Orientation="Horizontal">
+        <StackPanel HorizontalAlignment="Left" Height="35" VerticalAlignment="Bottom" Orientation="Horizontal" Margin="16,0,0,0">
             <ToggleButton x:Name="ForumsTab" Width="Auto" Click="ButtonManager" Content="{DynamicResource NewsScreen_MinecraftForumsTitle}" Style="{DynamicResource ToolbarButton}">
                 <ToggleButton.ToolTip>
                     <ToolTip Content="{DynamicResource NewsScreen_MinecraftForumsTitle}"/>

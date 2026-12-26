@@ -16,9 +16,8 @@
     </UserControl.Resources>
     <Grid x:Name="InstallationEntry">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="400"></ColumnDefinition>
             <ColumnDefinition></ColumnDefinition>
-            <ColumnDefinition Width="350"></ColumnDefinition>
+            <ColumnDefinition Width="Auto"></ColumnDefinition>
         </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
             <RowDefinition/>
@@ -26,49 +25,46 @@
             <RowDefinition/>
             <RowDefinition Height="10"/>
         </Grid.RowDefinitions>
-        <Separator Grid.Row="0" Padding="0" Margin="0" Grid.ColumnSpan="3"></Separator>
-        <Grid Grid.Row="2" Margin="10,4,0,4">
+        <Separator Grid.Row="0" Padding="0" Margin="0" Grid.ColumnSpan="2"></Separator>
+        <Grid Grid.Row="2" Margin="4,6,16,6">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"></ColumnDefinition>
                 <ColumnDefinition></ColumnDefinition>
             </Grid.ColumnDefinitions>
-            <Image RenderOptions.BitmapScalingMode="HighQuality" Source="{Binding IconPath_Full, FallbackValue={StaticResource IconPath_DesignTime}, TargetNullValue={StaticResource IconPath_DesignTime}}" Grid.Column="0" HorizontalAlignment="Left" Width="40" Height="40" Margin="0,0,0,0">
+            <Image RenderOptions.BitmapScalingMode="HighQuality" Source="{Binding IconPath_Full, FallbackValue={StaticResource IconPath_DesignTime}, TargetNullValue={StaticResource IconPath_DesignTime}}" Grid.Column="0" HorizontalAlignment="Left" Width="48" Height="48" Margin="0,0,0,0">
                 <Image.OpacityMask>
                     <ImageBrush ImageSource="{Binding IconPath_Full, FallbackValue={StaticResource IconPath_DesignTime}, TargetNullValue={StaticResource IconPath_DesignTime}}"/>
                 </Image.OpacityMask>
             </Image>
-            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0">
-                <TextBlock FontSize="16" Foreground="{DynamicResource PrimaryText.Foreground}" FontWeight="DemiBold" Padding="0,0,0,0" Text="{Binding DisplayName_Full}"/>
-                <TextBlock FontSize="11" Foreground="{DynamicResource SecondaryText.Foreground}" FontWeight="SemiBold" Padding="0,0,0,0" Text="{Binding VersionName}"/>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="14,0,0,0">
+                <TextBlock FontSize="15" FontWeight="Bold" Foreground="{DynamicResource PrimaryText.Foreground}" Padding="0,0,0,2" Text="{Binding DisplayName_Full}" TextTrimming="CharacterEllipsis"/>
+                <TextBlock FontSize="12" Foreground="{DynamicResource SecondaryText.Foreground}" FontWeight="Normal" Padding="0,0,0,0" Text="{Binding VersionName}"/>
             </StackPanel>
         </Grid>
-        <StackPanel Orientation="Horizontal" Grid.Row="2" Grid.Column="2" Height="40" Margin="0,0,20,0" VerticalAlignment="Center" HorizontalAlignment="Right" x:Name="ButtonPanel" Visibility="Hidden">
-            <Button x:Name="Play" Click="Play_Click" IsEnabled="{Binding Source={x:Static viewModels:MainDataModel.Default}, Path=ProgressBarState.AllowEditing, Mode=OneWay}" Content="{DynamicResource InstallationsPage_PlayButton}" Style="{DynamicResource DialogButton_Green}"></Button>
-            <Button x:Name="Folder" Click="Folder_Click" VerticalContentAlignment="Stretch" HorizontalContentAlignment="Stretch" FontWeight="Bold" Style="{DynamicResource DialogButton}">
+        <StackPanel Orientation="Horizontal" Grid.Row="2" Grid.Column="1" Margin="0" VerticalAlignment="Center" HorizontalAlignment="Right" x:Name="ButtonPanel" Visibility="Visible">
+            <Button x:Name="Play" Click="Play_Click" IsEnabled="{Binding Source={x:Static viewModels:MainDataModel.Default}, Path=ProgressBarState.AllowEditing, Mode=OneWay}" Content="{DynamicResource InstallationsPage_PlayButton}" Style="{DynamicResource DialogButton_Green}" Height="36" MinWidth="96" Margin="0,0,8,0"></Button>
+            <Button x:Name="Folder" Click="Folder_Click" VerticalContentAlignment="Stretch" HorizontalContentAlignment="Stretch" FontWeight="Bold" Style="{DynamicResource DialogButton_LightGray}" Width="40" Height="36" Margin="0,0,8,0" Padding="0">
                 <Button.Content>
                     <Grid Width="16" Height="16">
-                        <Path Stretch="Uniform" Fill="White" StrokeThickness="0" Data="{DynamicResource FolderIcon}"/>
+                        <Path Stretch="Uniform" Fill="#FF262626" StrokeThickness="0" Data="{DynamicResource FolderIcon}"/>
                     </Grid>
                 </Button.Content>
             </Button>
-            <Button x:Name="MoveUp" Click="MoveUp_Click" VerticalContentAlignment="Stretch" HorizontalContentAlignment="Stretch" FontWeight="Bold" Style="{DynamicResource DialogButton}">
+            <Button x:Name="MoveUp" Click="MoveUp_Click" VerticalContentAlignment="Stretch" HorizontalContentAlignment="Stretch" FontWeight="Bold" Style="{DynamicResource DialogButton_LightGray}" Width="40" Height="36" Margin="0,0,8,0" Padding="0">
                 <Button.Content>
                     <Grid Width="16" Height="16">
-                        <Path Stretch="Uniform" Fill="White" StrokeThickness="0" Data="{DynamicResource UpArrowIcon}"/>
+                        <Path Stretch="Uniform" Fill="#FF262626" StrokeThickness="0" Data="{DynamicResource UpArrowIcon}"/>
                     </Grid>
                 </Button.Content>
             </Button>
-            <Button x:Name="MoveDown" Click="MoveDown_Click" VerticalContentAlignment="Stretch" HorizontalContentAlignment="Stretch" FontWeight="Bold" Style="{DynamicResource DialogButton}">
+            <Button x:Name="MoveDown" Click="MoveDown_Click" VerticalContentAlignment="Stretch" HorizontalContentAlignment="Stretch" FontWeight="Bold" Style="{DynamicResource DialogButton_LightGray}" Width="40" Height="36" Margin="0,0,8,0" Padding="0">
                 <Button.Content>
                     <Grid Width="16" Height="16">
-                        <Path Stretch="Uniform" Fill="White" StrokeThickness="0" Data="{DynamicResource DownArrowIcon}"/>
+                        <Path Stretch="Uniform" Fill="#FF262626" StrokeThickness="0" Data="{DynamicResource DownArrowIcon}"/>
                     </Grid>
                 </Button.Content>
             </Button>
-            <Button x:Name="More" FontWeight="Bold" Style="{DynamicResource DialogButton}" Click="More_Click">
-                <Button.Content>
-                    <Image Width="16" Height="16" Source="{DynamicResource Expandable}" Stretch="None"/>
-                </Button.Content>
+            <Button x:Name="More" FontWeight="Bold" Style="{DynamicResource DialogButton_LightGray}" Click="More_Click" Width="40" Height="36" Margin="0" Padding="0" Content="&#8230;" FontSize="16">
                 <Button.ContextMenu>
                     <ContextMenu Closed="ContextMenu_Closed" Style="{DynamicResource NoCheckboxContextMenu}">
                         <MenuItem Header="{DynamicResource GeneralText_Edit}" IsEnabled="{Binding Source={x:Static viewModels:MainDataModel.Default}, Path=ProgressBarState.AllowEditing, Mode=OneWay}" Name="EditInstallationButton" Click="EditInstallationButton_Click"  Visibility="{Binding ReadOnly, Converter={StaticResource VisibleIfTrueConverter}, ConverterParameter=Inverted}"></MenuItem>

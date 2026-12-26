@@ -8,7 +8,7 @@
              VerticalContentAlignment="Center"
              d:DesignHeight="330" d:DesignWidth="32"
              Width="330" Height="32" 
-             Style="{DynamicResource GenericComboBoxStyle}" ItemContainerStyle="{DynamicResource GenericComboBoxItemStyle}"
+             Style="{DynamicResource LanguageComboBoxStyle}" ItemContainerStyle="{DynamicResource LanguageComboBoxItemStyle}"
              Initialized="LanguageCombobox_Initialized"
              Loaded="LanguageCombobox_Loaded"
              Foreground="White"

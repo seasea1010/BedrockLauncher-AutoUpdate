@@ -16,13 +16,13 @@
     <Page.Resources>
         <conv:EmptyItemCountConverter x:Key="IntToVisibilityConverter"/>
     </Page.Resources>
-    <Grid Background="#FF333333">
+    <Grid Background="{DynamicResource Background.Tertiary}">
         <Grid.RowDefinitions>
             <RowDefinition Height="60"/>
             <RowDefinition/>
         </Grid.RowDefinitions>
-        <Border BorderThickness="0,0,0,1" BorderBrush="Gray">
-            <Grid Background="#FF303030">
+        <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Seperator.Background}">
+            <Grid Background="{DynamicResource Background.Tertiary}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"></ColumnDefinition>
                     <ColumnDefinition Width="Auto"></ColumnDefinition>

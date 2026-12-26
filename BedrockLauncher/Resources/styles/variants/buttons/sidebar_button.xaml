@@ -21,9 +21,10 @@
                 <ControlTemplate TargetType="{x:Type ToggleButton}">
                     <Border x:Name="border" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Background="{TemplateBinding Background}" >
                         <Border x:Name="focus_border">
+                        <Grid>
                             <Grid x:Name="grid">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="3"></ColumnDefinition>
+                                    <ColumnDefinition Width="4"></ColumnDefinition>
                                     <ColumnDefinition></ColumnDefinition>
                                 </Grid.ColumnDefinitions>
                                 <Grid.RowDefinitions>
@@ -31,9 +32,11 @@
                                     <RowDefinition MaxHeight="100"></RowDefinition>
                                     <RowDefinition></RowDefinition>
                                 </Grid.RowDefinitions>
-                                <Grid x:Name="selection_indicator" Focusable="False" Background="White" Grid.Column="0" Grid.Row="1"></Grid>
+                                <Grid x:Name="selection_indicator" Focusable="False" Background="{DynamicResource OptionMark.Static.Checked.Background}" Grid.Column="0" Grid.Row="1"></Grid>
                                 <ContentPresenter Grid.Column="1" Grid.RowSpan="3" x:Name="contentPresenter" Focusable="False" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" Margin="{TemplateBinding Padding}" RecognizesAccessKey="True"  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
                             </Grid>
+                            <Border Height="1" VerticalAlignment="Bottom" Background="{DynamicResource ButtonSide.Focused.Background}"/>
+                        </Grid>
                         </Border>
                        
                     </Border>
@@ -77,6 +80,8 @@
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter Property="FontWeight" Value="Bold"/>
+                            <Setter Property="Background" TargetName="border" Value="{DynamicResource ButtonSide.Selected.Background}"/>
+                            <Setter Property="BorderBrush" TargetName="border" Value="{DynamicResource ButtonSide.Selected.Border}"/>
                             <Trigger.EnterActions>
                                 <BeginStoryboard>
                                     <Storyboard>

@@ -17,7 +17,7 @@
         <ToggleButton.ToolTip>
             <ToolTip Content="{DynamicResource ToolbarButtons_MinecraftEdition_Text}"/>
         </ToggleButton.ToolTip>
-        <TextBlock LineStackingStrategy="BlockLineHeight" Block.LineHeight="17" VerticalAlignment="Top" HorizontalAlignment="Left" TextWrapping="Wrap" Padding="1,0,0,5"><Run FontSize="11" Text="{DynamicResource ToolbarButtons_Minecraft_Text}"/><LineBreak/><Run FontSize="14" Text="{DynamicResource ToolbarButtons_MinecraftEdition_Text}"/></TextBlock>
+        <TextBlock LineStackingStrategy="BlockLineHeight" Block.LineHeight="17" VerticalAlignment="Top" HorizontalAlignment="Left" TextWrapping="Wrap" Padding="1,0,0,5"><Run FontSize="11" Foreground="{DynamicResource SecondaryText.Foreground}" Text="{DynamicResource ToolbarButtons_Minecraft_Text}"/><LineBreak/><Run FontSize="14" FontWeight="Bold" Text="{DynamicResource ToolbarButtons_MinecraftEdition_Text}"/></TextBlock>
     </ToggleButton>
     <Image Style="{StaticResource SideBarButtonIcon}" Source="/BedrockLauncher;component/resources/images/icons/bedrock_grass_icon.png"/>
     <Grid x:Name="Progressbar">

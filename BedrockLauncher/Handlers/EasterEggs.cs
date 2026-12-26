@@ -270,11 +270,82 @@ namespace BedrockLauncher.Handlers
 
         public static int TotalCount => Eggs.Length;
 
+        public static int DiscoveredCount => _discovered.Count;
+
+        /// <summary>Raised on the discovering thread after a new egg is
+        /// recorded, so open pages (Settings achievements) can refresh.</summary>
+        public static event Action AchievementDiscovered;
+
+        /// <summary>Snapshot of one achievement for display pages.</summary>
+        public sealed class AchievementInfo
+        {
+            public string Id { get; internal set; }
+            public string NameJa { get; internal set; }
+            public string NameEn { get; internal set; }
+            public string HintJa { get; internal set; }
+            public string HintEn { get; internal set; }
+            public string MessageJa { get; internal set; }
+            public string MessageEn { get; internal set; }
+            public string CategoryJa { get; internal set; }
+            public string CategoryEn { get; internal set; }
+            public bool IsDiscovered { get; internal set; }
+            /// <summary>Null for eggs found before dates were recorded.</summary>
+            public DateTime? DiscoveredAtUtc { get; internal set; }
+        }
+
+        private static void CategoryNames(EggTrigger trigger,
+            out string ja, out string en)
+        {
+            switch (trigger)
+            {
+                case EggTrigger.Keyword: ja = "キーワード"; en = "Keywords"; break;
+                case EggTrigger.KeySequence: ja = "キー操作"; en = "Key sequences"; break;
+                case EggTrigger.Date: ja = "日付"; en = "Dates"; break;
+                case EggTrigger.TimeOfDay: ja = "時刻"; en = "Times of day"; break;
+                case EggTrigger.Weekday: ja = "曜日"; en = "Weekdays"; break;
+                case EggTrigger.LaunchCount: ja = "起動回数"; en = "Launch count"; break;
+                case EggTrigger.WindowOp: ja = "ウィンドウ"; en = "Window"; break;
+                default: ja = "マイルストーン"; en = "Milestones"; break;
+            }
+        }
+
+        /// <summary>All achievements in definition order, with the
+        /// current discovery state merged in.</summary>
+        public static List<AchievementInfo> GetAchievements()
+        {
+            var list = new List<AchievementInfo>(Eggs.Length);
+            foreach (var egg in Eggs)
+            {
+                CategoryNames(egg.Trigger, out string catJa, out string catEn);
+                DateTime at;
+                list.Add(new AchievementInfo
+                {
+                    Id = egg.Id,
+                    NameJa = egg.NameJa,
+                    NameEn = egg.NameEn,
+                    HintJa = egg.HintJa,
+                    HintEn = egg.HintEn,
+                    MessageJa = egg.MessageJa,
+                    MessageEn = egg.MessageEn,
+                    CategoryJa = catJa,
+                    CategoryEn = catEn,
+                    IsDiscovered = _discovered.Contains(egg.Id),
+                    DiscoveredAtUtc = _discoveredAt.TryGetValue(egg.Id, out at)
+                        ? at : (DateTime?)null
+                });
+            }
+            return list;
+        }
+
         private static bool _initialized;
         private static bool _handlersRegistered;
         private static bool _launchCounted;
         private static DispatcherTimer _periodicTimer;
         private static readonly HashSet<string> _discovered = new HashSet<string>();
+        // When each egg was found (UTC). Eggs discovered before this was
+        // recorded simply have no entry; the page shows no date for them.
+        private static readonly Dictionary<string, DateTime> _discoveredAt =
+            new Dictionary<string, DateTime>();
         private static int _launchCount;
         private static string _typedBuffer = string.Empty;
         private static DateTime _lastTypedUtc = DateTime.MinValue;
@@ -476,6 +547,26 @@ namespace BedrockLauncher.Handlers
                     if (!string.IsNullOrEmpty(id) && Eggs.Any(e => e.Id == id))
                         _discovered.Add(id);
                 }
+                // Optional discovery dates (absent in older state files).
+                // Merge keeps the earliest date either copy recorded, and
+                // a dated id counts as discovered even if the other copy's
+                // list somehow missed it.
+                if (root["discoveredAt"] is JObject dates)
+                {
+                    foreach (var pair in dates)
+                    {
+                        if (!Eggs.Any(e => e.Id == pair.Key)) continue;
+                        if (!DateTime.TryParse(pair.Value?.Value<string>(),
+                                CultureInfo.InvariantCulture,
+                                DateTimeStyles.AdjustToUniversal |
+                                DateTimeStyles.AssumeUniversal,
+                                out DateTime at)) continue;
+                        _discovered.Add(pair.Key);
+                        if (!_discoveredAt.TryGetValue(pair.Key, out DateTime old) ||
+                            at < old)
+                            _discoveredAt[pair.Key] = at;
+                    }
+                }
             }
             catch (Exception ex)
             {
@@ -529,10 +620,18 @@ namespace BedrockLauncher.Handlers
             byte[] bytes;
             try
             {
+                var dates = new JObject();
+                foreach (var pair in _discoveredAt.OrderBy(x => x.Key))
+                {
+                    if (!_discovered.Contains(pair.Key)) continue;
+                    dates[pair.Key] = pair.Value.ToString("o",
+                        CultureInfo.InvariantCulture);
+                }
                 var root = new JObject
                 {
                     ["launchCount"] = _launchCount,
-                    ["discovered"] = new JArray(_discovered.OrderBy(x => x))
+                    ["discovered"] = new JArray(_discovered.OrderBy(x => x)),
+                    ["discoveredAt"] = dates
                 };
                 bytes = new UTF8Encoding(false).GetBytes(
                     root.ToString(Formatting.Indented));
@@ -593,7 +692,13 @@ namespace BedrockLauncher.Handlers
             if (egg == null) return;
             if (_discovered.Contains(egg.Id)) return;
             _discovered.Add(egg.Id);
+            _discoveredAt[egg.Id] = DateTime.UtcNow;
             SaveState();
+            try { AchievementDiscovered?.Invoke(); }
+            catch (Exception ex)
+            {
+                Trace.WriteLine("EasterEggs listener failed: " + ex.Message);
+            }
             _toastQueue.Enqueue(
                 new KeyValuePair<Egg, int>(egg, _discovered.Count));
             ShowNextToast();

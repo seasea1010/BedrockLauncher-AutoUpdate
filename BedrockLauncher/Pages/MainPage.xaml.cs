@@ -51,7 +51,9 @@ namespace BedrockLauncher.Pages
         {
             this.DataContext = MainDataModel.Default;
             InitializeComponent();
+            SidebarVersionText.Text = "v." + App.Version;
             InitSidebarPanel();
+            WinterMode.Attach(this, RootGrid, WinterToggleHost);
         }
 
         private void CancelButton_Click(object sender, RoutedEventArgs e) => MainDataModel.Default.PackageManager.Cancel();

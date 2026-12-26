@@ -33,13 +33,14 @@
             </ContextMenu>
         </ToggleButton.ContextMenu>
         <ToggleButton.Content>
-            <Grid Margin="5,0,0,0">
-                <TextBlock x:Name="ProfileName" Text="{Binding CurrentProfile.Name, FallbackValue={StaticResource ProfileName_DesignTime}, TargetNullValue={StaticResource ProfileName_DesignTime}}" FontWeight="Normal" LineStackingStrategy="BlockLineHeight" LineHeight="14" VerticalAlignment="Top" HorizontalAlignment="Left" TextWrapping="Wrap" Padding="0,0,0,3"/>
-                <TextBlock Margin="0,14,0,0" Foreground="#FF929292" Text="{DynamicResource ToolbarButtons_ProfileButton_ProfileType_Text}" FontWeight="Normal" FontSize="12"/>
+            <Grid Margin="5,0,0,0" Width="112">
+                <TextBlock x:Name="ProfileName" Text="{Binding CurrentProfile.Name, FallbackValue={StaticResource ProfileName_DesignTime}, TargetNullValue={StaticResource ProfileName_DesignTime}}" FontWeight="Bold" LineStackingStrategy="BlockLineHeight" LineHeight="14" VerticalAlignment="Top" HorizontalAlignment="Left" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxWidth="96" Padding="0,0,0,3"/>
+                <TextBlock Margin="0,16,0,0" Foreground="{DynamicResource SecondaryText.Foreground}" Text="{DynamicResource ToolbarButtons_ProfileButton_ProfileType_Text}" FontWeight="Normal" FontSize="12"/>
+                <TextBlock Text="⌄" FontSize="14" Foreground="{DynamicResource SecondaryText.Foreground}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-4,2,0"/>
             </Grid>
         </ToggleButton.Content>
     </ToggleButton>
-    <Border CornerRadius="15" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality" HorizontalAlignment="Left" VerticalAlignment="Center" Width="30" Height="30" Margin="14,0,0,3">
+    <Border CornerRadius="3" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality" HorizontalAlignment="Left" VerticalAlignment="Center" Width="30" Height="30" Margin="14,0,0,3">
         <Border.Background>
             <ImageBrush Stretch="Fill" ImageSource="{Binding CurrentProfile.ImagePath, Converter={StaticResource AdvancedImageSourceConverter}, FallbackValue={StaticResource ImagePath_DesignTime}, TargetNullValue={StaticResource ImagePath_DesignTime}}"/>
         </Border.Background>

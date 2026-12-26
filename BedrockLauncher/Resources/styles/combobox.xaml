@@ -535,4 +535,156 @@
 
         </Style.Resources>
     </Style>
+
+    <ControlTemplate x:Key="LanguageComboBoxToggleButtonTemplate" TargetType="{x:Type ToggleButton}">
+        <ControlTemplate.Resources>
+            <Style x:Key="TemplateRootStyle" TargetType="{x:Type Border}">
+                <Setter Property="SnapsToDevicePixels" Value="True"/>
+                <Setter Property="CornerRadius" Value="0"/>
+                <Setter Property="Padding" Value="1"/>
+            </Style>
+            <Style x:Key="SplitBorderStyle" TargetType="{x:Type Border}">
+                <Setter Property="Width" Value="20"/>
+                <Setter Property="SnapsToDevicePixels" Value="true"/>
+                <Setter Property="Margin" Value="0,0,0,0"/>
+                <Setter Property="HorizontalAlignment" Value="Right"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="BorderBrush" Value="Transparent"/>
+            </Style>
+            <Style x:Key="ArrowStyle" TargetType="{x:Type Path}">
+                <Setter Property="VerticalAlignment" Value="Center"/>
+                <Setter Property="Margin" Value="0"/>
+                <Setter Property="HorizontalAlignment" Value="Left"/>
+                <Setter Property="Fill" Value="{DynamicResource ComboBox.Static.Glyph}"/>
+                <Setter Property="Width" Value="12"/>
+                <Setter Property="Height" Value="12"/>
+                <Setter Property="Stretch" Value="Uniform"/>
+                <Setter Property="RenderTransformOrigin" Value="0.5,0.5"/>
+                <Setter Property="Data" Value="F1 M330,330z M0,0z M325.607,79.393C319.75,73.536,310.252,73.535,304.394,79.394L165.004,218.787 25.607,79.393C19.75,73.536 10.252,73.535 4.394,79.394 -1.464,85.252 -1.464,94.749 4.394,100.607L154.398,250.607C157.211,253.42 161.026,255 165.004,255 168.982,255 172.798,253.419 175.61,250.606L325.606,100.606C331.465,94.749,331.465,85.251,325.607,79.393z"/>
+            </Style>
+        </ControlTemplate.Resources>
+        <Border x:Name="templateRoot" Style="{DynamicResource TemplateRootStyle}" Background="{TemplateBinding Background}" BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}">
+            <Border x:Name="splitBorder" Style="{DynamicResource SplitBorderStyle}">
+                <Path x:Name="arrow" Style="{DynamicResource ArrowStyle}"/>
+            </Border>
+        </Border>
+        <ControlTemplate.Triggers>
+            <Trigger Property="IsPressed" Value="true">
+                <Setter Property="Background" Value="{DynamicResource ComboBox.Pressed.Background}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource ComboBox.Pressed.Border}"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="false">
+                <Setter Property="Opacity" TargetName="templateRoot" Value="0"/>
+            </Trigger>
+            <MultiTrigger>
+                <MultiTrigger.Conditions>
+                    <Condition Property="IsMouseOver" Value="False"></Condition>
+                    <Condition Property="IsChecked" Value="True"></Condition>
+                </MultiTrigger.Conditions>
+                <MultiTrigger.Setters>
+                    <Setter TargetName="arrow" Property="RenderTransform">
+                        <Setter.Value>
+                            <RotateTransform Angle="180"/>
+                        </Setter.Value>
+                    </Setter>
+                </MultiTrigger.Setters>
+           </MultiTrigger>
+            <MultiTrigger>
+                <MultiTrigger.Conditions>
+                    <Condition Property="IsKeyboardFocused" Value="True"></Condition>
+                    <Condition Property="IsMouseOver" Value="False"></Condition>
+                </MultiTrigger.Conditions>
+                <MultiTrigger.Setters>
+                    <Setter Property="Margin" TargetName="splitBorder" Value="0,5,0,0"></Setter>
+                </MultiTrigger.Setters>
+            </MultiTrigger>
+            <MultiTrigger>
+                <MultiTrigger.Conditions>
+                    <Condition Property="IsMouseOver" Value="True"></Condition>
+                    <Condition Property="IsChecked" Value="False"></Condition>
+                </MultiTrigger.Conditions>
+                <MultiTrigger.Setters>
+                    <Setter Property="Margin" TargetName="splitBorder" Value="0,5,0,0"></Setter>
+                </MultiTrigger.Setters>
+            </MultiTrigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
+
+    <!-- Language picker, official-launcher style: dark field with a green
+         frame, square corners; the popup is a flat dark list where the
+         hovered row brightens and the selected row keeps a white frame.
+         Only the look is borrowed - the shared LanguageCombobox control
+         (Welcome / Waiting / General Settings) keeps its own behaviour. -->
+    <Style x:Key="LanguageComboBoxItemStyle" TargetType="{x:Type ComboBoxItem}"
+           BasedOn="{StaticResource GenericComboBoxItemStyle}">
+        <Setter Property="Padding" Value="13,7,13,7"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ComboBoxItem}">
+                    <Border x:Name="Bd" BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="1" Background="{TemplateBinding Background}"
+                            Padding="{TemplateBinding Padding}" SnapsToDevicePixels="true">
+                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" TargetName="Bd" Value="0.5"/>
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter Property="BorderBrush" TargetName="Bd" Value="White"/>
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Background" TargetName="Bd"
+                                    Value="{DynamicResource Button.MouseOver.Background}"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter Property="Background" TargetName="Bd"
+                                    Value="{DynamicResource Button.MouseOver.Background}"/>
+                        </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsSelected" Value="True"/>
+                                <Condition Property="IsMouseOver" Value="True"/>
+                            </MultiTrigger.Conditions>
+                            <Setter Property="BorderBrush" TargetName="Bd" Value="White"/>
+                        </MultiTrigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="LanguageComboBoxStyle" TargetType="{x:Type ComboBox}"
+           BasedOn="{StaticResource GenericComboBoxStyle}">
+        <Style.Resources>
+            <SolidColorBrush x:Key="ComboBox.Static.Background" Color="#FF131313"/>
+            <SolidColorBrush x:Key="ComboBox.Static.Border" Color="#FF008542"/>
+            <SolidColorBrush x:Key="ComboBox.MouseOver.Background" Color="#FF0E0E0E"/>
+            <SolidColorBrush x:Key="ComboBox.MouseOver.Border" Color="#FF0DD166"/>
+            <SolidColorBrush x:Key="ComboBox.Pressed.Background" Color="#FF0E0E0E"/>
+            <SolidColorBrush x:Key="ComboBox.Pressed.Border" Color="#FF006431"/>
+            <SolidColorBrush x:Key="ComboBox.Focused.Background" Color="#FF191919"/>
+            <SolidColorBrush x:Key="ComboBox.Focused.Border" Color="#FF0DD166"/>
+            <SolidColorBrush x:Key="ComboBox.Dropdown.Static.Background" Color="#FF262626"/>
+            <Style x:Key="DropDownToggleButtonStyle" TargetType="{x:Type ToggleButton}">
+                <Setter Property="Grid.ColumnSpan" Value="2"/>
+                <Setter Property="OverridesDefaultStyle" Value="true"/>
+                <Setter Property="IsTabStop" Value="false"/>
+                <Setter Property="Focusable" Value="false"/>
+                <Setter Property="ClickMode" Value="Release"/>
+                <Setter Property="Template" Value="{DynamicResource LanguageComboBoxToggleButtonTemplate}"/>
+            </Style>
+            <Style x:Key="DropDownBorderStyle" TargetType="{x:Type Border}">
+                <Setter Property="CornerRadius" Value="0"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="Margin" Value="0"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource Seperator.Background}"/>
+                <Setter Property="Background" Value="{DynamicResource ComboBox.Dropdown.Static.Background}"/>
+            </Style>
+        </Style.Resources>
+        <Setter Property="ItemContainerStyle" Value="{DynamicResource LanguageComboBoxItemStyle}"/>
+    </Style>
 </ResourceDictionary>

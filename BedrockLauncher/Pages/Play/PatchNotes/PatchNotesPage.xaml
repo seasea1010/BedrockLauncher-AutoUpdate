@@ -12,7 +12,7 @@
       d:DataContext="{d:DesignInstance Type=downloaders:ChangelogDownloader}"
       mc:Ignorable="d" 
       d:DesignHeight="525" d:DesignWidth="828"
-      Title="PatchNotesPage" x:Name="Page" Loaded="Page_Loaded"  Background="#FF282828" Initialized="Page_Initialized">
+      Title="PatchNotesPage" x:Name="Page" Loaded="Page_Loaded"  Background="{DynamicResource Background.Tertiary}" Initialized="Page_Initialized">
     <Page.Resources>
         <conv:EmptyItemCountConverter x:Key="IntToVisibilityConverter"/>
     </Page.Resources>
@@ -21,8 +21,8 @@
             <RowDefinition Height="60"></RowDefinition>
             <RowDefinition></RowDefinition>
         </Grid.RowDefinitions>
-        <Border BorderThickness="0,0,0,1" BorderBrush="Gray">
-            <Grid Background="#FF303030">
+        <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Seperator.Background}">
+            <Grid Background="{DynamicResource Background.Tertiary}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"></ColumnDefinition>
                     <ColumnDefinition Width="Auto"></ColumnDefinition>
@@ -52,7 +52,7 @@
                 </Grid>
             </Grid>
         </Border>
-        <ListView VerticalAlignment="Stretch" HorizontalAlignment="Stretch" Padding="65,0" Grid.Row="1" x:Name="PatchNotesList" SourceUpdated="PatchNotesList_SourceUpdated" Keyboard.PreviewKeyUp="PatchNotesList_KeyUp" ItemsSource="{Binding PatchNotes}" ItemContainerStyle="{DynamicResource CardListViewItem}">
+        <ListView VerticalAlignment="Stretch" HorizontalAlignment="Stretch" Padding="24,16" Grid.Row="1" x:Name="PatchNotesList" SourceUpdated="PatchNotesList_SourceUpdated" Keyboard.PreviewKeyUp="PatchNotesList_KeyUp" ItemsSource="{Binding PatchNotes}" ItemContainerStyle="{DynamicResource CardListViewItem}">
             <ListView.ItemsPanel>
                 <ItemsPanelTemplate>
                     <vwp:VirtualizingWrapPanel Orientation="Horizontal"/>

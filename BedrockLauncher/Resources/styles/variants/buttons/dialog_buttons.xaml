@@ -73,4 +73,15 @@
             <ResourceDictionary Source="/BedrockLauncher;component/Resources/styles/values/variants/DialogButton_Colors_Orange.xaml"/>
         </Style.Resources>
     </Style>
+    <Style x:Key="DialogButton_Yellow" TargetType="{x:Type Button}" BasedOn="{StaticResource DialogButton}">
+        <Style.Resources>
+            <ResourceDictionary Source="/BedrockLauncher;component/Resources/styles/values/variants/DialogButton_Colors_Yellow.xaml"/>
+        </Style.Resources>
+    </Style>
+
+    <Style x:Key="DialogButton_LightGray" TargetType="{x:Type Button}" BasedOn="{StaticResource DialogButton}">
+        <Style.Resources>
+            <ResourceDictionary Source="/BedrockLauncher;component/Resources/styles/values/variants/DialogButton_Colors_LightGray.xaml"/>
+        </Style.Resources>
+    </Style>
 </ResourceDictionary>

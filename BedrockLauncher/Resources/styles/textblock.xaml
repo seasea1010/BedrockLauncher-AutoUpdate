@@ -20,6 +20,7 @@
 
     <Style x:Key="TabTitle" TargetType="{x:Type Label}">
         <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="FontSize" Value="13"/>
         <Setter Property="FontFamily" Value="/BedrockLauncher;component/Resources/fonts/#Noto Sans"/>
         <Setter Property="Background" Value="{x:Null}"/>
         <Setter Property="Foreground" Value="{DynamicResource PrimaryText.Foreground}"/>
@@ -29,4 +30,13 @@
         <Setter Property="FontFamily" Value="/BedrockLauncher;component/Resources/fonts/#Noto Sans" />
     </Style>
     
+    <!-- Settings / About section heading, official-launcher style:
+         bold 14px white on the flat dark body. -->
+    <Style x:Key="SettingsSectionHeader" TargetType="{x:Type TextBlock}">
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryText.Foreground}"/>
+        <Setter Property="FontFamily" Value="/BedrockLauncher;component/Resources/fonts/#Noto Sans"/>
+    </Style>
+
 </ResourceDictionary>

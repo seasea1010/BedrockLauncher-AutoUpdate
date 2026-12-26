@@ -21,8 +21,8 @@
             <RowDefinition Height="80"></RowDefinition>
             <RowDefinition></RowDefinition>
         </Grid.RowDefinitions>
-        <Border Background="#FF303030" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Seperator.Background}">
-            <Grid Background="#FF303030" Margin="30,0">
+        <Border Background="{DynamicResource Background.Tertiary}" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Seperator.Background}">
+            <Grid Background="{DynamicResource Background.Tertiary}" Margin="30,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition MinWidth="240"></ColumnDefinition>
                     <ColumnDefinition Width="Auto"></ColumnDefinition>
@@ -36,7 +36,7 @@
                 <Grid Grid.Row="1" Grid.Column="0" Margin="10,0,10,10" VerticalAlignment="Center">
                     <StackPanel>
                         <TextBlock Foreground="White" Text="{DynamicResource GeneralSubtitles_Search}" Margin="0,0,0,2" FontWeight="Bold" FontFamily="/BedrockLauncher;component/Resources/fonts/#Noto Sans" VerticalAlignment="Top" Background="{x:Null}"/>
-                        <ContentControl Style="{DynamicResource TextboxLikeFrame}" Height="30">
+                        <ContentControl Style="{DynamicResource TextboxLikeFrame}" Height="36">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>

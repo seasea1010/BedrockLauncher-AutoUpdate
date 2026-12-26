@@ -1,0 +1,271 @@
+using BedrockLauncher.Handlers;
+using System;
+using System.Globalization;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace BedrockLauncher.Pages.Settings
+{
+    /// <summary>
+    /// Settings page listing every Easter egg achievement: unlocked ones
+    /// with name, message and unlock date, locked ones as "???" plus a
+    /// hint. Flat dark official-launcher styling, but the content (stars,
+    /// categories, hints) stays BedrockLauncher's own.
+    /// </summary>
+    public partial class AchievementsPage : Page
+    {
+        private enum Filter { All, Unlocked, Locked }
+
+        private Filter _filter = Filter.All;
+        private bool _listening;
+
+        private static bool IsJapanese =>
+            CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ja";
+
+        private static string L(string ja, string en) => IsJapanese ? ja : en;
+
+        public AchievementsPage()
+        {
+            InitializeComponent();
+        }
+
+        private void Page_Loaded(object sender, RoutedEventArgs e)
+        {
+            if (!_listening)
+            {
+                EasterEggs.AchievementDiscovered += OnAchievementDiscovered;
+                _listening = true;
+            }
+            Refresh();
+        }
+
+        private void Page_Unloaded(object sender, RoutedEventArgs e)
+        {
+            if (_listening)
+            {
+                EasterEggs.AchievementDiscovered -= OnAchievementDiscovered;
+                _listening = false;
+            }
+        }
+
+        private void OnAchievementDiscovered()
+        {
+            // Discovery can happen from timers; always hop to the UI thread.
+            Dispatcher.BeginInvoke(new Action(Refresh));
+        }
+
+        private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+            => RefreshList();
+
+        private void FilterAll_Click(object sender, RoutedEventArgs e)
+            => SetFilter(Filter.All);
+
+        private void FilterUnlocked_Click(object sender, RoutedEventArgs e)
+            => SetFilter(Filter.Unlocked);
+
+        private void FilterLocked_Click(object sender, RoutedEventArgs e)
+            => SetFilter(Filter.Locked);
+
+        private void SetFilter(Filter filter)
+        {
+            _filter = filter;
+            Refresh();
+        }
+
+        private void Refresh()
+        {
+            bool ja = IsJapanese;
+            int total = EasterEggs.TotalCount;
+            int found = EasterEggs.DiscoveredCount;
+
+            TitleText.Text = L("実績", "Achievements");
+            ProgressText.Text = found + " / " + total;
+            ProgressFillColumn.Width =
+                new GridLength(found, GridUnitType.Star);
+            ProgressRestColumn.Width =
+                new GridLength(Math.Max(0, total - found), GridUnitType.Star);
+            ProgressSubText.Text = total > 0 && found >= total
+                ? L("全部集めた！コンプリートおめでとう！",
+                    "You found them all. Congratulations!")
+                : L("あと " + (total - found) + " 個。ヒントを頼りに探してみてね",
+                    (total - found) + " to go. Follow the hints!");
+
+            SearchBox.Tag = L("実績を検索", "Search achievements");
+            SetFilterButton(FilterAllButton, L("すべて", "All"),
+                _filter == Filter.All);
+            SetFilterButton(FilterUnlockedButton,
+                L("解除済み", "Unlocked") + " (" + found + ")",
+                _filter == Filter.Unlocked);
+            SetFilterButton(FilterLockedButton,
+                L("未解除", "Locked") + " (" + (total - found) + ")",
+                _filter == Filter.Locked);
+
+            RefreshList();
+        }
+
+        private void SetFilterButton(Button button, string text, bool active)
+        {
+            button.Content = text;
+            // Active filter gets the green dialog button, the rest plain.
+            button.Style = (Style)FindResource(
+                active ? "DialogButton_Green" : "DialogButton");
+        }
+
+        private void RefreshList()
+        {
+            bool ja = IsJapanese;
+            string query = (SearchBox.Text ?? string.Empty).Trim();
+            var items = EasterEggs.GetAchievements()
+                .Where(a => _filter == Filter.All ||
+                            (_filter == Filter.Unlocked) == a.IsDiscovered)
+                .Where(a => query.Length == 0 || Matches(a, query))
+                .ToList();
+
+            ListRoot.Children.Clear();
+            if (items.Count == 0)
+            {
+                ListRoot.Children.Add(new TextBlock
+                {
+                    Text = L("見つからなかったよ。検索や絞り込みを変えてみてね",
+                             "Nothing here. Try a different search or filter."),
+                    Margin = new Thickness(0, 18, 0, 0),
+                    FontSize = 13,
+                    Foreground = Brush("SecondaryText.Foreground"),
+                    FontFamily = NotoSans,
+                    TextWrapping = TextWrapping.Wrap
+                });
+                return;
+            }
+
+            string currentCategory = null;
+            foreach (var item in items)
+            {
+                string category = ja ? item.CategoryJa : item.CategoryEn;
+                if (category != currentCategory)
+                {
+                    currentCategory = category;
+                    ListRoot.Children.Add(new TextBlock
+                    {
+                        Text = category,
+                        Style = (Style)FindResource("SettingsSectionHeader"),
+                        Margin = new Thickness(0, 22, 0, 4)
+                    });
+                }
+                ListRoot.Children.Add(BuildRow(item, ja));
+            }
+        }
+
+        private static bool Matches(EasterEggs.AchievementInfo a, string query)
+        {
+            // Locked entries only match on their hint/category, so search
+            // cannot be used to peek at hidden names.
+            string[] fields = a.IsDiscovered
+                ? new[]
+                {
+                    a.NameJa, a.NameEn, a.MessageJa, a.MessageEn,
+                    a.HintJa, a.HintEn, a.CategoryJa, a.CategoryEn
+                }
+                : new[] { a.HintJa, a.HintEn, a.CategoryJa, a.CategoryEn };
+            return fields.Any(f => f != null &&
+                f.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
+        private UIElement BuildRow(EasterEggs.AchievementInfo a, bool ja)
+        {
+            var grid = new Grid { Margin = new Thickness(0, 0, 0, 0) };
+            grid.ColumnDefinitions.Add(
+                new ColumnDefinition { Width = new GridLength(34) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition());
+            grid.ColumnDefinitions.Add(
+                new ColumnDefinition { Width = GridLength.Auto });
+
+            // Star tile: green when unlocked, dark when still hidden.
+            var tile = new Border
+            {
+                Width = 26,
+                Height = 26,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 12, 0, 0),
+                Background = new SolidColorBrush(a.IsDiscovered
+                    ? Color.FromRgb(0x00, 0x85, 0x42)
+                    : Color.FromRgb(0x13, 0x13, 0x13)),
+                BorderBrush = Brush("Seperator.Background"),
+                BorderThickness = new Thickness(a.IsDiscovered ? 0 : 1),
+                Child = new TextBlock
+                {
+                    Text = a.IsDiscovered ? "★" : "?",
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    FontSize = 13,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = a.IsDiscovered
+                        ? Brushes.White
+                        : Brush("TertiaryText.Foreground"),
+                    FontFamily = NotoSans
+                }
+            };
+            grid.Children.Add(tile);
+
+            var texts = new StackPanel { Margin = new Thickness(2, 10, 12, 10) };
+            texts.Children.Add(new TextBlock
+            {
+                Text = a.IsDiscovered ? (ja ? a.NameJa : a.NameEn) : "???",
+                FontSize = 14,
+                FontWeight = FontWeights.Bold,
+                Foreground = a.IsDiscovered
+                    ? Brush("PrimaryText.Foreground")
+                    : Brush("TertiaryText.Foreground"),
+                FontFamily = NotoSans,
+                TextWrapping = TextWrapping.Wrap
+            });
+            texts.Children.Add(new TextBlock
+            {
+                Text = a.IsDiscovered
+                    ? (ja ? a.MessageJa : a.MessageEn)
+                    : (ja ? "ヒント: " + a.HintJa : "Hint: " + a.HintEn),
+                Margin = new Thickness(0, 2, 0, 0),
+                FontSize = 12,
+                Foreground = Brush("SecondaryText.Foreground"),
+                FontFamily = NotoSans,
+                TextWrapping = TextWrapping.Wrap
+            });
+            Grid.SetColumn(texts, 1);
+            grid.Children.Add(texts);
+
+            if (a.IsDiscovered && a.DiscoveredAtUtc.HasValue)
+            {
+                var date = new TextBlock
+                {
+                    Text = a.DiscoveredAtUtc.Value.ToLocalTime().ToString(
+                        ja ? "yyyy/MM/dd HH:mm" : "yyyy-MM-dd HH:mm",
+                        CultureInfo.InvariantCulture),
+                    Margin = new Thickness(0, 12, 0, 0),
+                    FontSize = 12,
+                    Foreground = Brush("TertiaryText.Foreground"),
+                    FontFamily = NotoSans,
+                    VerticalAlignment = VerticalAlignment.Top
+                };
+                Grid.SetColumn(date, 2);
+                grid.Children.Add(date);
+            }
+
+            var border = new Border
+            {
+                BorderBrush = Brush("Seperator.Background"),
+                BorderThickness = new Thickness(0, 0, 0, 1),
+                Child = grid
+            };
+            // Separator colour at full strength is too loud for row lines.
+            border.BorderBrush = new SolidColorBrush(
+                Color.FromArgb(0x55, 0x5C, 0x5C, 0x5C));
+            return border;
+        }
+
+        private static readonly FontFamily NotoSans = new FontFamily(
+            "/BedrockLauncher;component/Resources/fonts/#Noto Sans");
+
+        private Brush Brush(string key) => (Brush)FindResource(key);
+    }
+}

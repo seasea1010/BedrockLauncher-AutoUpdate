@@ -14,12 +14,12 @@
             <RowDefinition></RowDefinition>
         </Grid.RowDefinitions>
         <Border VerticalAlignment="Top" Height="84" Panel.ZIndex="1"
-            BorderBrush="Transparent"
-            BorderThickness="0,0,0,0"
+            BorderBrush="{DynamicResource ButtonSide.Focused.Background}"
+            BorderThickness="0,0,0,1"
             CornerRadius="0">
             <Grid Background="{DynamicResource Background.Primary}">
-                <Label Foreground="White" Content="{DynamicResource SettingsTab_Title}" Margin="14,27,600,0" Style="{DynamicResource TabTitle}"/>
-                <StackPanel HorizontalAlignment="Left" Height="35" VerticalAlignment="Top" Orientation="Horizontal" Margin="5,49,0,0">
+                <Label Foreground="White" Content="{DynamicResource SettingsTab_Title}" Margin="24,22,0,0" Style="{DynamicResource TabTitle}"/>
+                <StackPanel HorizontalAlignment="Left" Height="35" VerticalAlignment="Top" Orientation="Horizontal" Margin="16,47,0,0">
                     <ToggleButton x:Name="GeneralButton" Width="Auto" Click="ButtonManager" Content="{DynamicResource SettingsTab_GeneralButton}" Style="{DynamicResource ToolbarButton}" IsChecked="True">
                         <ToggleButton.ToolTip>
                             <ToolTip Content="{DynamicResource SettingsTab_GeneralButton}"/>
@@ -33,6 +33,13 @@
                     <ToggleButton x:Name="AboutButton" Width="Auto" Click="ButtonManager" Content="{DynamicResource SettingsTab_AboutButton}" Style="{DynamicResource ToolbarButton}">
                         <ToggleButton.ToolTip>
                             <ToolTip Content="{DynamicResource SettingsTab_AboutButton}"/>
+                        </ToggleButton.ToolTip>
+                    </ToggleButton>
+                    <!-- Content set in code-behind (ja/en) so no new
+                         localization key is needed. -->
+                    <ToggleButton x:Name="AchievementsButton" Width="Auto" Click="ButtonManager" Content="実績" Style="{DynamicResource ToolbarButton}">
+                        <ToggleButton.ToolTip>
+                            <ToolTip x:Name="AchievementsToolTip" Content="実績"/>
                         </ToggleButton.ToolTip>
                     </ToggleButton>
                 </StackPanel>
