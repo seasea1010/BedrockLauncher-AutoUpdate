@@ -1,4 +1,4 @@
-using BedrockLauncher.Classes;
+﻿using BedrockLauncher.Classes;
 using BedrockLauncher.Downloaders;
 using JemExtensions;
 using SymbolicLinkSupport;
@@ -51,6 +51,97 @@ namespace BedrockLauncher.Handlers
         public Process GameHandle { get; private set; } = null;
         public bool isGameRunning { get => GameHandle != null; }
 
+        #region Game-running guard
+
+        /// <summary>
+        /// True when any Minecraft (UWP or GDK, release or preview) process is
+        /// running, including one started outside the launcher. This is the
+        /// same process-name check the crash watcher and the ModLoader sync
+        /// use; <see cref="isGameRunning"/> alone would miss a game the
+        /// launcher did not attach to. Throws when the check itself fails, so
+        /// callers can fail closed instead of silently assuming "not running".
+        /// </summary>
+        private static bool IsAnyMinecraftRunning()
+        {
+            Process[] processes = Process.GetProcessesByName(Constants.MINECRAFT_PROCESS_NAME);
+            try
+            {
+                return processes.Length > 0;
+            }
+            finally
+            {
+                foreach (Process process in processes) process.Dispose();
+            }
+        }
+
+        private static string GameRunningMessage(string actionJa, string actionEn) =>
+            BedrockLauncher.Pages.UiFeedback.T(
+                $"Minecraftが実行中だから、{actionJa}は止めたよ。ゲームを閉じてからもう一度試してね。",
+                $"Minecraft is running, so {actionEn} was stopped. Close the game and try again.");
+
+        /// <summary>
+        /// Guard for destructive version operations (delete / repair / replace /
+        /// register): when Minecraft is running, shows why in a dialog and
+        /// returns false so the caller stops before touching any files. A
+        /// failed running-check also stops the operation (fail closed) and is
+        /// shown, never swallowed. UI code may call this before its own
+        /// confirmation dialog; the operations themselves re-check.
+        /// </summary>
+        public bool EnsureGameNotRunning(string actionJa, string actionEn)
+        {
+            string message;
+            try
+            {
+                if (!IsAnyMinecraftRunning()) return true;
+                message = GameRunningMessage(actionJa, actionEn);
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine("Minecraft running-check failed: " + ex);
+                message = BedrockLauncher.Pages.UiFeedback.T(
+                    $"Minecraftが実行中かどうか確認できなかったから、{actionJa}は止めたよ: {ex.Message}",
+                    $"Stopped {actionEn} because whether Minecraft is running could not be checked: {ex.Message}");
+            }
+
+            Trace.WriteLine(message);
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher != null && !dispatcher.CheckAccess())
+                dispatcher.Invoke(() => BedrockLauncher.Pages.UiFeedback.Warn(message, message));
+            else
+                BedrockLauncher.Pages.UiFeedback.Warn(message, message);
+            return false;
+        }
+
+        /// <summary>
+        /// Throwing form of the guard for internal replacement points that are
+        /// reached after a long download or a confirmation dialog (the game
+        /// may have started in the meantime), and for the GDK launch pipeline,
+        /// where only the replace/install steps are guarded and re-activating
+        /// the already-installed exact package stays allowed. The caller's
+        /// existing error handling shows the exception in a dialog.
+        /// </summary>
+        private static void ThrowIfGameRunning(string actionJa, string actionEn)
+        {
+            bool running;
+            try
+            {
+                running = IsAnyMinecraftRunning();
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException(
+                    BedrockLauncher.Pages.UiFeedback.T(
+                        $"Minecraftが実行中かどうか確認できなかったから、{actionJa}は止めたよ: {ex.Message}",
+                        $"Stopped {actionEn} because whether Minecraft is running could not be checked: {ex.Message}"),
+                    ex);
+            }
+
+            if (running)
+                throw new InvalidOperationException(GameRunningMessage(actionJa, actionEn));
+        }
+
+        #endregion
+
         private enum PackagePayloadKind
         {
             Invalid,
@@ -75,6 +166,18 @@ namespace BedrockLauncher.Handlers
         /// </summary>
         public async Task Play(BLProfile profile, MCVersion v, string dirPath, bool keepLauncherOpen, bool launchEditor)
         {
+            // Optional pre-play save backup (off by default); a failure warns
+            // but never blocks play.
+            await AutoBackupBeforePlay.MaybeRunAsync(dirPath);
+            PlayTimeTracker.NotePlayTarget(profile, dirPath);
+            CrashReport.NotePlayContext(profile, v, dirPath, keepLauncherOpen, launchEditor);
+
+            // DLL mod toggles (ModLoader / ForceCloseOreUI): downloads into
+            // the cache here; the files are synced in PrepareBootstrap.
+            // False means the user aborted after a download failure.
+            if (!await ModLoaderIntegration.BeforePlayAsync(profile, v, dirPath))
+                return;
+
             switch (v.PackageType)
             {
                 case PackageType.GDK:
@@ -107,7 +210,10 @@ namespace BedrockLauncher.Handlers
                 {
                     Trace.WriteLine("App launch finished through package activation fallback.");
                     if (!KeepLauncherOpen)
+                    {
+                        CrashReport.SpawnWatcherIfNeeded(0);
                         await Application.Current.Dispatcher.InvokeAsync(() => Application.Current.MainWindow.Close());
+                    }
 
                     return;
                 }
@@ -117,18 +223,23 @@ namespace BedrockLauncher.Handlers
                 {
                     Trace.WriteLine("App launch finished!");
                     if (!KeepLauncherOpen)
+                    {
+                        CrashReport.SpawnWatcherIfNeeded(0);
                         await Application.Current.Dispatcher.InvokeAsync(() => Application.Current.MainWindow.Close());
+                    }
                     else
                         await GetGameHandle(Constants.MINECRAFT_PROCESS_NAME);
                 }
                 else if (!LaunchEditor)
                 {
+                    EndTask();
                     SetException(new AppLaunchFailedException(
                         $"Could not launch Minecraft {v.Name}: the package could not be activated and does not accept {launchUri}.",
                         new InvalidOperationException("The registered Minecraft package could not be started.")));
                 }
                 else
                 {
+                    EndTask();
                     SetException(new AppLaunchFailedException(
                         $"Impossible to launch Editor: Minecraft {v.Name} does not accept {launchUri}.",
                         new InvalidOperationException("The registered Minecraft package does not handle the Editor URI.")));
@@ -263,6 +374,11 @@ namespace BedrockLauncher.Handlers
         /// <returns>True when the version is registered and ready to launch.</returns>
         public async Task<bool> InstallPackage(MCVersion v, string dirPath)
         {
+            // Registering/replacing the package (also the UWP Play path) must
+            // not happen while the game has its files open.
+            if (!EnsureGameNotRunning("バージョンのインストール／登録", "installing/registering the version"))
+                return false;
+
             try
             {
                 StartTask();
@@ -371,6 +487,11 @@ namespace BedrockLauncher.Handlers
         /// </summary>
         private async Task RemoveOccupyingPackageAsync(string packageFullName, string familyName, VersionType type)
         {
+            // Re-check here: this is reached after a confirmation dialog, and
+            // from the GDK launch pipeline's replace step.
+            ThrowIfGameRunning("インストール済みMinecraftパッケージの削除",
+                "removing the installed Minecraft package");
+
             MainDataModel.Default.ProgressBarState.SetProgressBarText(packageFullName);
             MainDataModel.Default.ProgressBarState.SetProgressBarState(LauncherState.isRemovingPackage);
 
@@ -431,17 +552,31 @@ namespace BedrockLauncher.Handlers
 
         public async Task ClosePackage()
         {
-            if (GameHandle != null)
-            {
-                string title = BedrockLauncher.Localization.Language.LanguageManager.GetResource("Dialog_KillGame_Title") as string;
-                string content = BedrockLauncher.Localization.Language.LanguageManager.GetResource("Dialog_KillGame_Text") as string;
-                var result = await DialogPrompt.ShowDialog_YesNo(title, content);
+            var handle = GameHandle;
+            if (handle == null) return;
 
-                if (result == System.Windows.Forms.DialogResult.Yes) GameHandle.Kill();
+            string title = BedrockLauncher.Localization.Language.LanguageManager.GetResource("Dialog_KillGame_Title") as string;
+            string content = BedrockLauncher.Localization.Language.LanguageManager.GetResource("Dialog_KillGame_Text") as string;
+            var result = await DialogPrompt.ShowDialog_YesNo(title, content);
+
+            if (result == System.Windows.Forms.DialogResult.Yes)
+            {
+                try
+                {
+                    CrashReport.SuppressCurrentSession();
+                    if (!handle.HasExited) handle.Kill();
+                }
+                catch (Exception ex)
+                {
+                    Trace.WriteLine("Could not close Minecraft: " + ex.Message);
+                }
             }
         }
         public async Task RemovePackage(MCVersion v)
         {
+            if (!EnsureGameNotRunning("バージョンの削除", "removing the version"))
+                return;
+
             try
             {
                 StartTask();
@@ -475,20 +610,53 @@ namespace BedrockLauncher.Handlers
             {
                 if (!File.Exists(packagePath)) return;
                 StartTask();
-                var outputDirectoryName = FileExtensions.GetAvaliableFileName(Path.GetFileNameWithoutExtension(packagePath), MainDataModel.Default.FilePaths.VersionsFolder);
+                SetCancelation(true);
+
+                // Validate the package before touching anything: a bundle or
+                // unrelated zip must not delete folders or move the original.
+                using (var validationStream = File.OpenRead(packagePath))
+                using (var validationZip = new ZipArchive(validationStream, ZipArchiveMode.Read))
+                {
+                    bool hasManifest = validationZip.Entries.Any(entry =>
+                        entry.FullName.Equals(MCVersionExtensions.MainifestFileName, StringComparison.OrdinalIgnoreCase));
+                    if (!hasManifest)
+                        throw new InvalidDataException(
+                            "This file is not a Minecraft package (AppxManifest.xml was not found). " +
+                            "Bundle packages (.msixbundle/.appxbundle) are not supported here.");
+                }
+
+                var outputDirectoryName = FileExtensions.GetAvaliableFileName(
+                    Path.GetFileNameWithoutExtension(packagePath),
+                    MainDataModel.Default.FilePaths.VersionsFolder);
                 var outputDirectoryPath = Path.Combine(MainDataModel.Default.FilePaths.VersionsFolder, outputDirectoryName);
+                EnsureSafeLauncherVersionDirectory(outputDirectoryPath);
                 Trace.WriteLine("Extraction started");
                 MainDataModel.Default.ProgressBarState.SetProgressBarState(LauncherState.isExtracting);
-                if (Directory.Exists(outputDirectoryPath)) Directory.Delete(outputDirectoryPath, true);
-                var fileStream = File.OpenRead(packagePath);
                 var progress = new Progress<ZipProgress>();
                 progress.ProgressChanged += (s, z) => MainDataModel.Default.ProgressBarState.SetProgressBarProgress(currentProgress: z.Processed, totalProgress: z.Total);
-                await Task.Run(() => new ZipArchive(fileStream).ExtractToDirectory(outputDirectoryPath, progress, CancelSource));
-                fileStream.Close();
+                try
+                {
+                    await Task.Run(() =>
+                    {
+                        using var fileStream = File.OpenRead(packagePath);
+                        using var zipArchive = new ZipArchive(fileStream, ZipArchiveMode.Read);
+                        zipArchive.ExtractToDirectory(outputDirectoryPath, progress, CancelSource);
+                    });
+                }
+                catch
+                {
+                    // Remove only the partial folder we just created.
+                    try { if (Directory.Exists(outputDirectoryPath)) Directory.Delete(outputDirectoryPath, true); }
+                    catch { }
+                    throw;
+                }
                 File.Delete(Path.Combine(outputDirectoryPath, "AppxSignature.p7x"));
                 string backupDirectory = Path.Combine(MainDataModel.Default.FilePaths.VersionsFolder, "AppxBackups");
                 Directory.CreateDirectory(backupDirectory);
-                File.Move(packagePath, Path.Combine(backupDirectory, Path.GetFileName(packagePath)));
+                string backupPath = Path.Combine(backupDirectory,
+                    FileExtensions.GetAvaliableFileName(Path.GetFileName(packagePath), backupDirectory));
+                if (!PathsEqual(packagePath, backupPath))
+                    File.Move(packagePath, backupPath);
                 Trace.WriteLine("Extracted successfully");
                 await Task.Run(Program.OnApplicationRefresh);
                 foreach (var ver in MainDataModel.Default.Versions) ver.UpdateFolderSize();
@@ -508,6 +676,11 @@ namespace BedrockLauncher.Handlers
         }
         public async Task DownloadPackage(MCVersion v)
         {
+            // Repair path: the extracted package replaces the version folder.
+            if (!EnsureGameNotRunning("バージョンの修復（再ダウンロードと置き換え）",
+                    "repairing the version (re-download and replace)"))
+                return;
+
             try
             {
                 StartTask();
@@ -590,12 +763,15 @@ namespace BedrockLauncher.Handlers
             GameHandle = process;
             GameHandle.EnableRaisingEvents = true;
             GameHandle.Exited += OnPackageExit;
+            PlayTimeTracker.OnGameAttached(process);
+            CrashReport.OnGameAttached(process);
 
             void OnPackageExit(object sender, EventArgs e)
             {
                 Process p = sender as Process;
                 p.Exited -= OnPackageExit;
                 GameHandle = null;
+                PlayTimeTracker.OnGameExited();
                 MainDataModel.Default.ProgressBarState.SetGameRunningStatus(false);
             }
 
@@ -613,7 +789,7 @@ namespace BedrockLauncher.Handlers
                 Directory.CreateDirectory(subDirectory);
 
                 string packageFileName = GetMinecraftPackageFileName(v, ".Appx");
-                string dlPath = Path.Combine(subDirectory, "Minecraft-" + v.Name + ".download.Appx");
+                string dlPath = Path.Combine(subDirectory, "Minecraft-" + SanitizeFileName(v.Name) + "-" + v.Type + ".download.Appx");
                 string bkpsPath = Path.Combine(subDirectory, packageFileName);
                 ResolvedPackageFile packageFile = await ResolvePackagePath(v, dlPath, bkpsPath, subDirectory);
                 PackagePayloadKind payloadKind = GetPackagePayloadKind(v, packageFile.PackagePath, out string packageProblem);
@@ -639,7 +815,9 @@ namespace BedrockLauncher.Handlers
             {
                 ResetTask();
                 SetCancelation(false);
-                CancelSource = null;
+                // Keep the (possibly cancelled) source; SetCancelation(true)
+                // replaces it on the next operation. Nulling it broke
+                // AddPackage after any download.
             }
 
         }
@@ -748,7 +926,7 @@ namespace BedrockLauncher.Handlers
 
                 try
                 {
-                    await DeploymentProgressWrapper(PM.RegisterPackageAsync(new Uri(v.ManifestPath), null, Constants.PackageDeploymentOptions));
+                    await DeploymentProgressWrapper(PM.RegisterPackageAsync(new Uri(Path.GetFullPath(v.ManifestPath)), null, Constants.PackageDeploymentOptions));
                 }
                 catch (Exception registerException)
                 {
@@ -778,19 +956,20 @@ namespace BedrockLauncher.Handlers
         private async Task RegisterLoosePackageWithPowerShell(string manifestPath)
         {
             string escapedManifestPath = PowerShellPackageCommand.Escape(Path.GetFullPath(manifestPath));
-            string command = $"Add-AppxPackage -ForceApplicationShutdown -Register '{escapedManifestPath}'";
+            string command = $"$ErrorActionPreference='Stop'; Add-AppxPackage -ForceApplicationShutdown -Register '{escapedManifestPath}' -ErrorAction Stop";
             await PowerShellPackageCommand.RunAsync(command, "loose package registration");
         }
 
         private async Task RemovePackageWithPowerShell(string packageFullName)
         {
             string escapedPackageName = PowerShellPackageCommand.Escape(packageFullName);
-            string command = $"Remove-AppxPackage -Package '{escapedPackageName}' -PreserveRoamableApplicationData";
+            string command = $"$ErrorActionPreference='Stop'; Remove-AppxPackage -Package '{escapedPackageName}' -PreserveApplicationData -ErrorAction Stop";
             await PowerShellPackageCommand.RunAsync(command, "package removal");
         }
 
         private async Task ExtractPackage(MCVersion v, string dlPath, string bkpsPath, string pkgPath, CancellationTokenSource cancelSource)
         {
+            string stagingDirectory = null;
             try
             {
                 Trace.WriteLine("Extraction started");
@@ -798,13 +977,19 @@ namespace BedrockLauncher.Handlers
 
                 if (GetPackagePayloadKind(v, pkgPath, out string packageProblem) != PackagePayloadKind.ZipAppx)
                 {
-                    DeletePackageCopies(dlPath, bkpsPath, pkgPath);
+                    // Do not delete the package copies: the cached file may be
+                    // the only copy of an otherwise unavailable version.
                     throw new InvalidDataException($"Package archive is not extractable: {packageProblem}");
                 }
 
                 EnsureSafeLauncherVersionDirectory(v.GameDirectory);
-                if (Directory.Exists(v.GameDirectory))
-                    await DirectoryExtensions.DeleteAsync(v.GameDirectory, (x, y, phase) => ProgressWrapper(x, y, phase));
+
+                // Extract to a staging folder first and swap only after the
+                // new install looks complete, so a failed extraction keeps
+                // the previously working version.
+                stagingDirectory = v.GameDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                                   + ".extracting-" + Guid.NewGuid().ToString("N");
+                EnsureSafeLauncherVersionDirectory(stagingDirectory);
 
                 using var fileStream = File.OpenRead(pkgPath);
                 var progress = new Progress<ZipProgress>();
@@ -812,8 +997,26 @@ namespace BedrockLauncher.Handlers
                 await Task.Run(() =>
                 {
                     using var zipArchive = new ZipArchive(fileStream);
-                    zipArchive.ExtractToDirectory(v.GameDirectory, progress, cancelSource);
+                    zipArchive.ExtractToDirectory(stagingDirectory, progress, cancelSource);
                 });
+
+                if (!File.Exists(Path.Combine(stagingDirectory, MCVersionExtensions.MainifestFileName)) ||
+                    !File.Exists(Path.Combine(stagingDirectory, "Minecraft.Windows.exe")))
+                    throw new InvalidDataException("Extracted package is missing AppxManifest.xml or Minecraft.Windows.exe.");
+
+                // Re-check right before the swap deletes the current version
+                // folder: the download/extraction above can take a while, and
+                // the game may have been started in the meantime. Throwing
+                // here keeps the old folder; the staging folder is cleaned up
+                // in the finally below.
+                ThrowIfGameRunning("バージョンの置き換え", "replacing the version files");
+
+                if (Directory.Exists(v.GameDirectory))
+                    await DirectoryExtensions.DeleteAsync(v.GameDirectory, (x, y, phase) => ProgressWrapper(x, y, phase));
+                if (Directory.Exists(v.GameDirectory))
+                    Directory.Delete(v.GameDirectory, true);
+                Directory.Move(stagingDirectory, v.GameDirectory);
+                stagingDirectory = null;
 
                 await File.WriteAllTextAsync(v.IdentificationPath, v.PackageID);
                 File.Delete(Path.Combine(v.GameDirectory, "AppxSignature.p7x"));
@@ -840,20 +1043,21 @@ namespace BedrockLauncher.Handlers
             catch (TaskCanceledException e)
             {
                 MainDataModel.Default.ProgressBarState.SetProgressBarState(LauncherState.isCanceling);
-                await DeleteDirectoryIfExists(v.GameDirectory);
                 ResetTask();
                 throw new PackageExtractionCanceledException(e);
             }
             catch (Exception e)
             {
-                if (e is InvalidDataException || e.InnerException is InvalidDataException)
-                    DeletePackageCopies(dlPath, bkpsPath, pkgPath);
-
                 ResetTask();
                 throw new PackageExtractionFailedException(e);
             }
             finally
             {
+                if (!string.IsNullOrEmpty(stagingDirectory))
+                {
+                    try { if (Directory.Exists(stagingDirectory)) Directory.Delete(stagingDirectory, true); }
+                    catch { }
+                }
                 ResetTask();
             }
         }
@@ -903,11 +1107,10 @@ namespace BedrockLauncher.Handlers
             }
             catch (InvalidDataException ex)
             {
-                if (Path.GetExtension(path).Equals(".Appx", StringComparison.OrdinalIgnoreCase))
-                    Trace.WriteLine($"Package is not a ZIP/Appx archive and will be handled through Store deployment: {path}. Reason: {ex.Message}");
-
-                problem = string.Empty;
-                return PackagePayloadKind.StorePackage;
+                // A truncated/corrupt archive is invalid and must go through
+                // the re-download retry, not a dead-end "store package" path.
+                problem = "archive is corrupt or truncated: " + ex.Message;
+                return PackagePayloadKind.Invalid;
             }
             catch (Exception ex)
             {
@@ -954,6 +1157,18 @@ namespace BedrockLauncher.Handlers
 
             foreach (string extension in MinecraftPackageExtensions)
                 yield return Path.Combine(backupDirectory, GetMinecraftPackageFileName(v, extension));
+
+            // Legacy cache name (version name only) from older builds.
+            foreach (string extension in MinecraftPackageExtensions)
+                yield return Path.Combine(backupDirectory, "Minecraft-" + SanitizeFileName(v.Name) + extension);
+        }
+
+        private static string SanitizeFileName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return "unknown";
+            foreach (char c in Path.GetInvalidFileNameChars())
+                name = name.Replace(c, '_');
+            return name.TrimEnd('.', ' ');
         }
 
         private string GetPackageCacheDirectory(MCVersion v)
@@ -963,7 +1178,10 @@ namespace BedrockLauncher.Handlers
 
         private string GetMinecraftPackageFileName(MCVersion v, string extension)
         {
-            return "Minecraft-" + v.Name + extension;
+            // Type and architecture are part of the identity: a Preview and a
+            // Release can share a version number.
+            return "Minecraft-" + SanitizeFileName(v.Name) + "-" + v.Type + "-" +
+                   SanitizeFileName(v.Architecture) + extension;
         }
 
         private bool LooksLikeTextResponse(string path, out string problem)
@@ -1135,6 +1353,11 @@ namespace BedrockLauncher.Handlers
 
         private async Task UnregisterPackage(MCVersion v, bool keepVersion = false, bool mustMatchVersion = false)
         {
+            // Re-check here: InstallPackage downloads before unregistering,
+            // so the game may have started after the entry guard passed.
+            ThrowIfGameRunning("Minecraftパッケージの登録解除",
+                "unregistering the Minecraft package");
+
             try
             {
                 foreach (var pkg in PM.FindPackagesForUser(string.Empty, Constants.GetPackageFamily(v.Type)))
@@ -1227,8 +1450,23 @@ namespace BedrockLauncher.Handlers
 
         private static void EnsureSafeLauncherVersionDirectory(string directory)
         {
-            if (IsPathInside(MainDataModel.Default.FilePaths.VersionsFolder, directory))
-                return;
+            string root = MainDataModel.Default.FilePaths.VersionsFolder;
+            if (!string.IsNullOrWhiteSpace(directory))
+            {
+                string normalizedRoot = Path.GetFullPath(root)
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                string normalizedTarget = Path.GetFullPath(directory)
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                string parent = Path.GetDirectoryName(normalizedTarget);
+                bool isDirectChild = string.Equals(parent, normalizedRoot, StringComparison.OrdinalIgnoreCase);
+                bool isAppxBackups = string.Equals(
+                    Path.GetFileName(normalizedTarget), "AppxBackups", StringComparison.OrdinalIgnoreCase);
+                bool isReparsePoint = Directory.Exists(normalizedTarget) &&
+                    (new DirectoryInfo(normalizedTarget).Attributes & FileAttributes.ReparsePoint) != 0;
+
+                if (isDirectChild && !isAppxBackups && !isReparsePoint)
+                    return;
+            }
 
             throw new InvalidOperationException($"Refusing to modify a Minecraft directory outside the launcher versions folder: {directory}");
         }
@@ -1245,8 +1483,7 @@ namespace BedrockLauncher.Handlers
                 string normalizedTarget = Path.GetFullPath(target)
                     .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
-                return string.Equals(normalizedRoot, normalizedTarget, StringComparison.OrdinalIgnoreCase) ||
-                    normalizedTarget.StartsWith(normalizedRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
+                return normalizedTarget.StartsWith(normalizedRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
                     normalizedTarget.StartsWith(normalizedRoot + Path.AltDirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
             }
             catch
@@ -1411,12 +1648,24 @@ namespace BedrockLauncher.Handlers
                         failure.Data[DeploymentActivityIdKey] = activityId;
                     src.SetException(failure);
                 }
+                else if (p == AsyncStatus.Canceled)
+                {
+                    // A cancelled deployment is not a success.
+                    Trace.WriteLine("Deployment was cancelled by Windows.");
+                    src.TrySetException(new OperationCanceledException("Windows cancelled the package deployment."));
+                }
                 else
                 {
                     Trace.WriteLine("Deployment done: " + p);
-                    src.SetResult(1);
+                    src.TrySetResult(1);
                 }
             };
+            Task completed = await Task.WhenAny(src.Task, Task.Delay(TimeSpan.FromMinutes(10)));
+            if (completed != src.Task)
+            {
+                try { t.Cancel(); } catch { }
+                throw new TimeoutException("Windows package deployment did not finish within 10 minutes.");
+            }
             await src.Task;
         }
         protected void ProgressWrapper(long current, long total, string text = null)

@@ -46,16 +46,18 @@ namespace BedrockLauncher.UI.Pages.Common
 
         public static async Task<bool> exceptionmsg(string title, Exception error = null)
         {
+            if (Handler == null)
+            {
+                MessageBox.Show(error?.Message ?? title ?? "Error", title ?? "Error",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return true;
+            }
+
             Application.Current.Dispatcher.Invoke(() =>
             {
                 ErrorScreen errorScreen = new ErrorScreen(Handler);
-                // Show default error message
-                if (error == null)
-                {
-                    Handler.SetDialogFrame(new ErrorScreen(Handler));
-                }
-                errorScreen.ErrorType.Text = title;
-                errorScreen.ErrorText.Text = error.Message;
+                errorScreen.ErrorType.Text = title ?? string.Empty;
+                errorScreen.ErrorText.Text = error?.Message ?? string.Empty;
                 if (error != null)
                 {
                     errorScreen.ErrorStackTrace.Visibility = Visibility.Visible;
@@ -70,47 +72,34 @@ namespace BedrockLauncher.UI.Pages.Common
             }
 
             return true;
-
         }
+
         public static async Task<bool> exceptionmsg(Exception error = null)
         {
+            if (error == null) return true;
+            return await exceptionmsg(error.HResult.ToString(), error);
+        }
+
+        public static void errormsg(string title, string message, Exception e = null)
+        {
+            if (Handler == null)
+            {
+                MessageBox.Show(e?.Message ?? message ?? "Error", title ?? "Error",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
             Application.Current.Dispatcher.Invoke(() =>
             {
                 ErrorScreen errorScreen = new ErrorScreen(Handler);
-                // Show default error message
-                if (error == null)
-                {
-                    Handler.SetDialogFrame(new ErrorScreen(Handler));
-                }
-                errorScreen.ErrorType.Text = error.HResult.ToString();
-                errorScreen.ErrorText.Text = error.Message;
-                if (error != null)
+                errorScreen.ErrorType.SetResourceReference(TextBlock.TextProperty, title);
+                errorScreen.ErrorText.SetResourceReference(TextBlock.TextProperty, message);
+                if (e != null)
                 {
                     errorScreen.ErrorStackTrace.Visibility = Visibility.Visible;
-                    errorScreen.ErrorStackTrace.Text = error.ToString();
+                    errorScreen.ErrorStackTrace.Text = e.ToString();
                 }
                 Handler.SetDialogFrame(errorScreen);
             });
-
-            while (!Handler.IsErrorDialogEmpty())
-            {
-                await Task.Delay(1000);
-            }
-
-            return true;
         }
-
-        public static void errormsg(string title, string message, Exception e = null) => Application.Current.Dispatcher.Invoke(() =>
-        {
-            ErrorScreen errorScreen = new ErrorScreen(Handler);
-            errorScreen.ErrorType.SetResourceReference(TextBlock.TextProperty, title);
-            errorScreen.ErrorText.SetResourceReference(TextBlock.TextProperty, message);
-            if (e != null)
-            {
-                errorScreen.ErrorStackTrace.Visibility = Visibility.Visible;
-                errorScreen.ErrorStackTrace.Text = e.ToString();
-            }
-            Handler.SetDialogFrame(errorScreen);
-        });
     }
 }

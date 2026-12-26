@@ -11,7 +11,7 @@ namespace BedrockLauncher.Classes.Launcher
         public string fallback_image => (patchNoteType == "preview" || patchNoteType == "beta") ?
             Constants.PATCHNOTE_BETA_IMG : Constants.PATCHNOTE_RELEASE_IMG;
         public bool isBeta => (patchNoteType == "preview" || patchNoteType == "beta");
-        public string image_url => Constants.PATCHNOTES_IMGPREFIX_URL + image?.url ?? "null.png";
+        public string image_url => image?.url != null ? Constants.PATCHNOTES_IMGPREFIX_URL + image.url : fallback_image;
 
         public string title { get; set; }
         public string version { get; set; }

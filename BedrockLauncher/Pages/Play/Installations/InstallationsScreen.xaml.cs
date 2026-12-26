@@ -27,9 +27,9 @@ namespace BedrockLauncher.Pages.Play.Installations
         {
             InitializeComponent();
             this.DataContext = MainDataModel.Default;
-            ShowBetasCheckBox.Click += (sender, e) => RefreshInstallations();
-            ShowReleasesCheckBox.Click += (sender, e) => RefreshInstallations();
-            ShowPreviewsCheckBox.Click += (sender, e) => RefreshInstallations();
+            ShowBetasCheckBox.Click += (sender, e) => { Properties.LauncherSettings.Default.Save(); RefreshInstallations(); };
+            ShowReleasesCheckBox.Click += (sender, e) => { Properties.LauncherSettings.Default.Save(); RefreshInstallations(); };
+            ShowPreviewsCheckBox.Click += (sender, e) => { Properties.LauncherSettings.Default.Save(); RefreshInstallations(); };
         }
         public void RefreshInstallations()
         {
@@ -70,6 +70,7 @@ namespace BedrockLauncher.Pages.Play.Installations
             if (SortByComboBox.SelectedItem == SortByNone)
                 Properties.LauncherSettings.Default.InstallationsSortMode = Enums.InstallationSort.None;
 
+            Properties.LauncherSettings.Default.Save();
             this.RefreshInstallations();
         }
 

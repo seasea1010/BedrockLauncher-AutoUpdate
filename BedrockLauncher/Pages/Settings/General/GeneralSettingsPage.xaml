@@ -11,7 +11,7 @@
       x:Class="BedrockLauncher.Pages.Settings.General.GeneralSettingsPage"
       mc:Ignorable="d" 
       d:DesignHeight="828" d:DesignWidth="525"
-      Title="GeneralSettingsPage" Loaded="Page_Loaded" Initialized="Page_Initialized" MinWidth="728" MinHeight="525" Background="#FF1F1F1F">
+      Title="GeneralSettingsPage" Loaded="Page_Loaded" Initialized="Page_Initialized" MinWidth="0" MinHeight="0" Background="#FF1F1F1F">
     <Page.Resources>
         <wincontrols:BooleanToVisibilityConverter x:Key="BoolToVis"></wincontrols:BooleanToVisibilityConverter>
     </Page.Resources>
@@ -41,7 +41,7 @@
                 <TextBlock Margin="42,30,0,0" Text="{DynamicResource GeneralSettingsScreen_LanguageSubtitle}" VerticalAlignment="Top" HorizontalAlignment="Left" Style="{DynamicResource HeaderTextblock}"/>
                 <StackPanel Orientation="Horizontal" Margin="42,5,0,0" HorizontalAlignment="Left">
                     <con:LanguageCombobox FontSize="14" VerticalAlignment="Top" Padding="10,4,5,3" x:Name="LanguageCombobox"></con:LanguageCombobox>
-                    <Button Margin="12,0,0,0" VerticalAlignment="Center" Style="{DynamicResource LinkButton}" Content="Help translate on Crowdin" Click="CrowdinButton_Click" FontSize="13" Padding="0"/>
+                    <Button Margin="12,0,0,0" VerticalAlignment="Center" Style="{DynamicResource LinkButton}" Content="{DynamicResource GeneralSettingsScreen_HelpTranslateCrowdin}" Click="CrowdinButton_Click" FontSize="13" Padding="0"/>
                 </StackPanel>
 
                 <TextBlock Margin="42,30,0,0" Text="{DynamicResource GeneralSettingsScreen_ThemeSubtitle}" VerticalAlignment="Top" HorizontalAlignment="Left" Style="{DynamicResource HeaderTextblock}"/>
@@ -52,6 +52,7 @@
                 <CheckBox IsChecked="{Binding Source={x:Static properties:LauncherSettings.Default}, Path=KeepLauncherOpen}" IsEnabled="{Binding Source={x:Static viewModels:MainDataModel.Default}, Path=ProgressBarState.AllowEditing, Mode=OneWay}" x:Name="keepLauncherOpenCheckBox" Click="Checkbox_Click" Foreground="White" Content="{DynamicResource GeneralSettingsScreen_KeepLauncherOpen}" HorizontalAlignment="Left" Margin="42,0,0,10" VerticalAlignment="Top" FontFamily="/BedrockLauncher;component/Resources/fonts/#Noto Sans" FontSize="13"/>
                 <CheckBox IsChecked="{Binding Source={x:Static properties:LauncherSettings.Default}, Path=AnimatePageTransitions}" Click="Checkbox_Click" Foreground="White" Content="{DynamicResource GeneralSettingsScreen_AnimateTransitions}" HorizontalAlignment="Left" Margin="42,0,0,10" VerticalAlignment="Top" FontFamily="/BedrockLauncher;component/Resources/fonts/#Noto Sans" FontSize="13"/>
                 <CheckBox IsChecked="{Binding Source={x:Static properties:LauncherSettings.Default}, Path=FetchVersionsFromMicrosoftStore}" Click="Checkbox_Click" Foreground="White" Content="{DynamicResource GeneralSettingsScreen_FetchVersionsFromMicrosoftStore}" HorizontalAlignment="Left" Margin="42,0,0,10" VerticalAlignment="Top" FontFamily="/BedrockLauncher;component/Resources/fonts/#Noto Sans" FontSize="13"/>
+                <CheckBox IsChecked="{Binding Source={x:Static properties:LauncherSettings.Default}, Path=AutoBackupBeforePlay}" Click="Checkbox_Click" Foreground="White" Content="{DynamicResource Feature_AutoBackup_Setting}" HorizontalAlignment="Left" Margin="42,0,0,10" VerticalAlignment="Top" FontFamily="/BedrockLauncher;component/Resources/fonts/#Noto Sans" FontSize="13" ToolTip="{DynamicResource Feature_AutoBackup_Setting_Tooltip}"/>
 
                 <GroupBox Margin="30,22,0,0" HorizontalAlignment="Left" BorderThickness="2" BorderBrush="Gray">
                     <GroupBox.Header>
@@ -60,7 +61,7 @@
                     <StackPanel Margin="5">
                         <CheckBox x:Name="portableModeCheckBox" Click="useFixedInstallLocation_Click" Foreground="{DynamicResource PrimaryText.Foreground}" Content="{DynamicResource GeneralSettingsScreen_PathOptions_PortableMode_Text}" HorizontalAlignment="Left" Margin="0,10,0,0" VerticalAlignment="Top" FontFamily="/BedrockLauncher;component/Resources/fonts/#Noto Sans" FontSize="13"/>
                         <TextBlock Margin="0,22,0,0" Text="{DynamicResource GeneralSettingsScreen_PathOptions_PathSubtitle_Text}" VerticalAlignment="Top" HorizontalAlignment="Left" Style="{DynamicResource HeaderTextblock}"/>
-                        <ContentControl Style="{DynamicResource TextboxLikeFrame}" Height="32" Background="{DynamicResource TextBox.Static.Background}" Width="512" HorizontalAlignment="Left" Margin="0,10,0,0" VerticalAlignment="Top">
+                        <ContentControl Style="{DynamicResource TextboxLikeFrame}" Height="32" Background="{DynamicResource TextBox.Static.Background}" MaxWidth="512" HorizontalAlignment="Stretch" Margin="0,10,0,0" VerticalAlignment="Top">
                             <Grid x:Name="PathBox" Style="{DynamicResource DisabledStyle}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition></ColumnDefinition>
@@ -78,6 +79,14 @@
                         <Button Style="{DynamicResource DialogButton_Red}" x:Name="RestartButton" IsEnabled="{Binding Source={x:Static viewModels:MainDataModel.Default}, Path=ProgressBarState.AllowEditing, Mode=OneWay}" Content="{DynamicResource GeneralSettingsScreen_PathOptions_RestartButton_Text}" Height="30" HorizontalAlignment="Stretch" Click="RestartButton_Click"/>
                     </StackPanel>      
                 </GroupBox>
+                <TextBlock x:Name="ExtraFeaturesHeader" Margin="42,30,0,10" VerticalAlignment="Top" HorizontalAlignment="Left" Style="{DynamicResource HeaderTextblock}"/>
+                <StackPanel Margin="42,0,0,0" HorizontalAlignment="Left">
+                    <Button x:Name="ServersButton" Style="{DynamicResource DialogButton_Green}" Height="30" HorizontalAlignment="Left" Click="ServersButton_Click"/>
+                    <CheckBox x:Name="VersionNotifyCheckBox" Click="VersionNotifyCheckBox_Click" Foreground="White" HorizontalAlignment="Left" Margin="0,12,0,0" VerticalAlignment="Top" FontFamily="/BedrockLauncher;component/Resources/fonts/#Noto Sans" FontSize="13"/>
+                    <TextBlock x:Name="PlayTimeHeader" Foreground="White" FontWeight="Bold" FontSize="14" Margin="0,18,0,6"/>
+                    <StackPanel x:Name="PlayTimePanel"/>
+                </StackPanel>
+
                 <TextBlock Margin="42,30,0,10" Text="{DynamicResource GeneralSettingsScreen_BackupsSubtitle}" VerticalAlignment="Top" HorizontalAlignment="Left" Style="{DynamicResource HeaderTextblock}"/>
                 <StackPanel Margin="38,0,0,0" Orientation="Vertical" HorizontalAlignment="Left">
                     <Button Style="{DynamicResource DialogButton_Green}" x:Name="BackupButton" IsEnabled="{Binding Source={x:Static viewModels:MainDataModel.Default}, Path=ProgressBarState.AllowEditing, Mode=OneWay}" Content="{DynamicResource GeneralSettingsScreen_BackupButton}" Height="30" Click="BackupButton_Click"/>

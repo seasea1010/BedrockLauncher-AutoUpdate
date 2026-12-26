@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -580,13 +580,18 @@ namespace BedrockLauncher.UpdateProcessor.Handlers
                         string rawJson =
                             await resp.Content.ReadAsStringAsync();
 
+                        // Validate before caching: an error page must not
+                        // poison the cache, and the next mirror gets a try.
+                        new GdkLinksDb().Parse(rawJson);
+
                         Directory.CreateDirectory(
                             Path.GetDirectoryName(
                                 gdkLinksDBFile) ?? ".");
 
-                        File.WriteAllText(
-                            gdkLinksDBFile,
-                            rawJson);
+                        string tempCache = gdkLinksDBFile + ".tmp-" + Guid.NewGuid().ToString("N");
+                        File.WriteAllText(tempCache, rawJson);
+                        if (File.Exists(gdkLinksDBFile)) File.Replace(tempCache, gdkLinksDBFile, null);
+                        else File.Move(tempCache, gdkLinksDBFile);
 
                         Trace.WriteLine(
                             $"GdkLinks cache saved: {gdkLinksDBFile}");
@@ -684,10 +689,18 @@ namespace BedrockLauncher.UpdateProcessor.Handlers
                 string data =
                     await resp.Content.ReadAsStringAsync();
 
-                // Parse into a scratch database first: a malformed response must not clear the local list.
-                new VersionJsonDb().ParseRaw(
+                // Parse into a scratch database first: a malformed or empty
+                // response must not clear the local list.
+                var scratch = new VersionJsonDb();
+                scratch.ParseRaw(
                     data,
                     GetVersionArches());
+                if (scratch.list.Count == 0 && db.list.Count > 0)
+                {
+                    Trace.WriteLine(
+                        $"UpdateDBFromURL got an empty list from {url}; keeping the local copy ({db.list.Count} versions).");
+                    return;
+                }
 
                 db.ParseRaw(
                     data,
@@ -713,9 +726,6 @@ namespace BedrockLauncher.UpdateProcessor.Handlers
         {
             try
             {
-                if (File.Exists(jsonFilePath))
-                    File.Delete(jsonFilePath);
-
                 await FetchStoreVersions(
                     VersionType.Release,
                     jsonDb);
@@ -789,26 +799,28 @@ namespace BedrockLauncher.UpdateProcessor.Handlers
                     filePath,
                     GetVersionArches());
 
-                db.WriteJson(
-                    filePath);
-
                 return db;
             }
             catch (Exception ex)
             {
                 Trace.TraceWarning(
                     $"LoadJsonDBVersions failed for '{filePath}' " +
-                    "— creating empty DB.");
+                    "— preserving the unreadable file and starting empty.");
 
                 Trace.WriteLine(ex);
 
-                var db =
-                    new VersionJsonDb();
+                try
+                {
+                    if (File.Exists(filePath))
+                        File.Move(filePath,
+                            filePath + ".unreadable-" + DateTime.UtcNow.ToString("yyyyMMddHHmmss"));
+                }
+                catch (Exception moveEx)
+                {
+                    Trace.WriteLine("Could not preserve unreadable DB: " + moveEx.Message);
+                }
 
-                db.Save(
-                    filePath);
-
-                return db;
+                return new VersionJsonDb();
             }
         }
 

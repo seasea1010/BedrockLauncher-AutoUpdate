@@ -1,0 +1,473 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!--
+      Every colour / image below is copied from the launcher's own definitions:
+        BedrockLauncher/Resources/styles/values/base_values.xaml
+        BedrockLauncher/Resources/styles/values/variants/DialogButton_Colors_Green.xaml
+        BedrockLauncher/Resources/styles/variants/buttons/play_button.xaml
+        BedrockLauncher/Resources/styles/variants/buttons/dialog_buttons.xaml
+        BedrockLauncher/Resources/styles/checkbox.xaml / textbox.xaml
+        BedrockLauncher/Pages/Welcome/WelcomePage.xaml (+ WelcomePageOne/Five)
+        BedrockLauncher/Pages/MainPage.xaml (progress bar)
+    -->
+
+    <!-- base_values.xaml: Text / Backgrounds -->
+    <SolidColorBrush x:Key="PrimaryText.Foreground" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="SecondaryText.Foreground" Color="#C1C8C8"/>
+    <SolidColorBrush x:Key="TertiaryText.Foreground" Color="#979797"/>
+    <SolidColorBrush x:Key="DisabledText.Foreground" Color="#808080"/>
+    <SolidColorBrush x:Key="Seperator.Background" Color="#5C5C5C"/>
+    <SolidColorBrush x:Key="Background.Primary" Color="#262626"/>
+    <SolidColorBrush x:Key="Background.Secondary" Color="#333333"/>
+    <SolidColorBrush x:Key="Background.Dialog" Color="#303030"/>
+    <SolidColorBrush x:Key="Background.Tertiary" Color="#202020"/>
+
+    <!-- base_values.xaml: Option Mark (checkbox) -->
+    <SolidColorBrush x:Key="OptionMark.Static.Background" Color="#333333"/>
+    <SolidColorBrush x:Key="OptionMark.Static.Border" Color="#5C5C5C"/>
+    <SolidColorBrush x:Key="OptionMark.Static.Glyph" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="OptionMark.MouseOver.Background" Color="#515151"/>
+    <SolidColorBrush x:Key="OptionMark.MouseOver.Border" Color="#747474"/>
+    <SolidColorBrush x:Key="OptionMark.Pressed.Background" Color="#212121"/>
+    <SolidColorBrush x:Key="OptionMark.Pressed.Border" Color="#4D4D4D"/>
+    <SolidColorBrush x:Key="OptionMark.Static.Checked.Background" Color="#008542"/>
+    <SolidColorBrush x:Key="OptionMark.Static.Checked.Border" Color="#008542"/>
+    <SolidColorBrush x:Key="OptionMark.MouseOver.Checked.Background" Color="#0DD166"/>
+    <SolidColorBrush x:Key="OptionMark.MouseOver.Checked.Border" Color="#0DD166"/>
+    <SolidColorBrush x:Key="OptionMark.Pressed.Checked.Background" Color="#006431"/>
+    <SolidColorBrush x:Key="OptionMark.Pressed.Checked.Border" Color="#006431"/>
+
+    <!-- base_values.xaml: TextBox -->
+    <SolidColorBrush x:Key="TextBox.Static.Foreground" Color="White"/>
+    <SolidColorBrush x:Key="TextBox.Static.Background" Color="#FF131313"/>
+    <SolidColorBrush x:Key="TextBox.Static.Border" Color="#FF131313"/>
+    <SolidColorBrush x:Key="TextBox.MouseOver.Border" Color="#FF0E0E0E"/>
+    <SolidColorBrush x:Key="TextBox.MouseOver.Background" Color="#FF0E0E0E"/>
+    <SolidColorBrush x:Key="TextBox.Focus.Border" Color="White"/>
+    <SolidColorBrush x:Key="TextBox.Focus.Background" Color="#FF0E0E0E"/>
+    <SolidColorBrush x:Key="TextBox.SelectionBrush" Color="#FF035511"/>
+
+    <!-- base_values.xaml: Dialog Buttons -->
+    <SolidColorBrush x:Key="DialogButton.Static.Foreground" Color="White"/>
+    <SolidColorBrush x:Key="DialogButton.Static.Background" Color="Transparent"/>
+    <SolidColorBrush x:Key="DialogButton.Static.Border" Color="#FF686868"/>
+    <SolidColorBrush x:Key="DialogButton.MouseOver.Background" Color="#33FFFFFF"/>
+    <SolidColorBrush x:Key="DialogButton.MouseOver.Border" Color="#FF686868"/>
+    <SolidColorBrush x:Key="DialogButton.Pressed.Background" Color="#22FFFFFF"/>
+    <SolidColorBrush x:Key="DialogButton.Pressed.Border" Color="#FF686868"/>
+    <SolidColorBrush x:Key="DialogButton.Disabled.Background" Color="Transparent"/>
+    <SolidColorBrush x:Key="DialogButton.Disabled.Border" Color="#FF515151"/>
+    <SolidColorBrush x:Key="DialogButton.Disabled.Foreground" Color="#FF838383"/>
+
+    <!-- DialogButton_Colors_Green.xaml -->
+    <SolidColorBrush x:Key="DialogButtonGreen.Static.Background" Color="#FF008542"/>
+    <SolidColorBrush x:Key="DialogButtonGreen.Static.Border" Color="#FF008542"/>
+    <SolidColorBrush x:Key="DialogButtonGreen.MouseOver.Background" Color="#FF0DD166"/>
+    <SolidColorBrush x:Key="DialogButtonGreen.MouseOver.Border" Color="#FF0DD166"/>
+    <SolidColorBrush x:Key="DialogButtonGreen.Pressed.Background" Color="#FF006431"/>
+    <SolidColorBrush x:Key="DialogButtonGreen.Disabled.Background" Color="#FF006431"/>
+    <SolidColorBrush x:Key="DialogButtonGreen.Disabled.Border" Color="#FF006431"/>
+
+    <!-- base_values.xaml:319-322 Play Button image brushes (the green is an image, not a colour) -->
+    <ImageBrush x:Key="PlayButton.Static.Background" ImageSource="/BedrockLauncherSetup;component/Resources/images/ui/panels/MainPagePlayButton.png" Stretch="Uniform"/>
+    <ImageBrush x:Key="PlayButton.MouseOver.Background" ImageSource="/BedrockLauncherSetup;component/Resources/images/ui/panels/MainPagePlayButtonOver.png" Stretch="Uniform"/>
+    <ImageBrush x:Key="PlayButton.Pressed.Background" ImageSource="/BedrockLauncherSetup;component/Resources/images/ui/panels/MainPagePlayButtonPressed.png" Stretch="Uniform"/>
+    <ImageBrush x:Key="PlayButton.Focused.MouseOver.Background" ImageSource="/BedrockLauncherSetup;component/Resources/images/ui/panels/MainPagePlayButtonFocusOver.png" Stretch="Uniform"/>
+
+    <!-- Fonts: same families/URIs as the launcher (Resources/fonts) -->
+    <FontFamily x:Key="Font.MinecraftTen">/BedrockLauncherSetup;component/Resources/fonts/#Minecraft Ten</FontFamily>
+    <FontFamily x:Key="Font.NotoSans">/BedrockLauncherSetup;component/Resources/fonts/#Noto Sans</FontFamily>
+
+
+    <!-- Visible keyboard focus (the launcher styles null it out; an
+         installer must be fully keyboard-operable, so keep a clear
+         dotted outline instead). -->
+    <Style x:Key="InstallerFocusVisual" TargetType="{x:Type Control}">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate>
+                    <Rectangle Margin="-3" Stroke="White" StrokeThickness="1.5"
+                               StrokeDashArray="2 2" SnapsToDevicePixels="True"/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- WelcomePageOne.xaml: title 24 Bold Noto Sans, body 14 Noto Sans -->
+    <Style x:Key="PageTitle" TargetType="{x:Type TextBlock}">
+        <Setter Property="Foreground" Value="White"/>
+        <Setter Property="FontFamily" Value="{StaticResource Font.NotoSans}"/>
+        <Setter Property="FontSize" Value="24"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="HorizontalAlignment" Value="Center"/>
+        <Setter Property="TextAlignment" Value="Center"/>
+        <Setter Property="Margin" Value="0,30,0,0"/>
+    </Style>
+    <Style x:Key="PageBody" TargetType="{x:Type TextBlock}">
+        <Setter Property="Foreground" Value="White"/>
+        <Setter Property="FontFamily" Value="{StaticResource Font.NotoSans}"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style x:Key="PageBodySecondary" TargetType="{x:Type TextBlock}" BasedOn="{StaticResource PageBody}">
+        <Setter Property="Foreground" Value="{StaticResource SecondaryText.Foreground}"/>
+        <Setter Property="FontSize" Value="13"/>
+    </Style>
+
+    <!-- play_button.xaml: BigGreenButton, verbatim except assembly name in font URI.
+         No drop-shadow effect (it bitmap-renders and blurs the text). -->
+    <Style x:Key="BigGreenButton" TargetType="{x:Type Button}">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource InstallerFocusVisual}"/>
+        <Setter Property="FontSize" Value="26"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
+        <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
+        <Setter Property="BorderBrush" Value="{x:Null}"/>
+        <Setter Property="Foreground" Value="{StaticResource PrimaryText.Foreground}"/>
+        <Setter Property="FontFamily" Value="{StaticResource Font.MinecraftTen}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="Padding" Value="1"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Button}">
+                    <Border x:Name="border" BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            Background="{StaticResource PlayButton.Static.Background}">
+                        <ContentPresenter x:Name="contentPresenter" Focusable="False"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          Margin="{TemplateBinding Padding}" RecognizesAccessKey="True"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsKeyboardFocused" Value="True"/>
+                            </MultiTrigger.Conditions>
+                            <Setter Property="Background" TargetName="border"
+                                    Value="{StaticResource PlayButton.Focused.MouseOver.Background}"/>
+                        </MultiTrigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True"/>
+                                <Condition Property="IsKeyboardFocused" Value="False"/>
+                            </MultiTrigger.Conditions>
+                            <Setter Property="Background" TargetName="border"
+                                    Value="{StaticResource PlayButton.MouseOver.Background}"/>
+                        </MultiTrigger>
+                        <Trigger Property="IsKeyboardFocused" Value="true">
+                            <Setter Property="Cursor" Value="Hand"/>
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="true">
+                            <Setter Property="Cursor" Value="Hand"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="true">
+                            <Setter Property="Cursor" Value="Hand"/>
+                            <Setter Property="Background" TargetName="border"
+                                    Value="{StaticResource PlayButton.Pressed.Background}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="false">
+                            <Setter Property="Opacity" Value="0.5"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <!-- play_button.xaml: BigGreenButton_Text -->
+    <Style x:Key="BigGreenButton_Text" TargetType="{x:Type TextBlock}">
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="Margin" Value="0,-4,0,0"/>
+        <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
+        <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
+        <Setter Property="FontFamily" Value="{StaticResource Font.MinecraftTen}"/>
+        <Setter Property="TextTrimming" Value="WordEllipsis"/>
+        <Setter Property="TextAlignment" Value="Center"/>
+    </Style>
+
+    <!-- dialog_buttons.xaml: DialogButton, verbatim -->
+    <Style x:Key="DialogButton" TargetType="{x:Type Button}">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource InstallerFocusVisual}"/>
+        <Setter Property="Background" Value="{StaticResource DialogButton.Static.Background}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource DialogButton.Static.Border}"/>
+        <Setter Property="Foreground" Value="{StaticResource DialogButton.Static.Foreground}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="Padding" Value="13,1"/>
+        <Setter Property="Margin" Value="4,4"/>
+        <Setter Property="FontFamily" Value="{StaticResource Font.NotoSans}"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Button}">
+                    <Border x:Name="border" BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            Background="{TemplateBinding Background}">
+                        <ContentPresenter x:Name="contentPresenter" Focusable="False"
+                                          Margin="{TemplateBinding Padding}"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          RecognizesAccessKey="True"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="true">
+                            <Setter Property="Background" TargetName="border" Value="{StaticResource DialogButton.MouseOver.Background}"/>
+                            <Setter Property="BorderBrush" TargetName="border" Value="{StaticResource DialogButton.MouseOver.Border}"/>
+                            <Setter Property="Cursor" Value="Hand"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="true">
+                            <Setter Property="Background" TargetName="border" Value="{StaticResource DialogButton.Pressed.Background}"/>
+                            <Setter Property="BorderBrush" TargetName="border" Value="{StaticResource DialogButton.Pressed.Border}"/>
+                            <Setter Property="Cursor" Value="Hand"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="false">
+                            <Setter Property="Background" TargetName="border" Value="{StaticResource DialogButton.Disabled.Background}"/>
+                            <Setter Property="BorderBrush" TargetName="border" Value="{StaticResource DialogButton.Disabled.Border}"/>
+                            <Setter Property="TextElement.Foreground" TargetName="contentPresenter" Value="{StaticResource DialogButton.Disabled.Foreground}"/>
+                            <Setter Property="Opacity" TargetName="contentPresenter" Value="0.5"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter Property="BorderBrush" TargetName="border" Value="White"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- dialog_buttons.xaml: DialogButton_Green (colours from DialogButton_Colors_Green.xaml) -->
+    <Style x:Key="DialogButton_Green" TargetType="{x:Type Button}" BasedOn="{StaticResource DialogButton}">
+        <Setter Property="Background" Value="{StaticResource DialogButtonGreen.Static.Background}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource DialogButtonGreen.Static.Border}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Button}">
+                    <Border x:Name="border" BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            Background="{TemplateBinding Background}">
+                        <ContentPresenter Focusable="False" Margin="{TemplateBinding Padding}"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          RecognizesAccessKey="True"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="true">
+                            <Setter Property="Background" TargetName="border" Value="{StaticResource DialogButtonGreen.MouseOver.Background}"/>
+                            <Setter Property="BorderBrush" TargetName="border" Value="{StaticResource DialogButtonGreen.MouseOver.Border}"/>
+                            <Setter Property="Cursor" Value="Hand"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="true">
+                            <Setter Property="Background" TargetName="border" Value="{StaticResource DialogButtonGreen.Pressed.Background}"/>
+                            <Setter Property="Cursor" Value="Hand"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="false">
+                            <Setter Property="Background" TargetName="border" Value="{StaticResource DialogButtonGreen.Disabled.Background}"/>
+                            <Setter Property="BorderBrush" TargetName="border" Value="{StaticResource DialogButtonGreen.Disabled.Border}"/>
+                            <Setter Property="Opacity" Value="0.5"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter Property="BorderBrush" TargetName="border" Value="White"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- checkbox.xaml: implicit CheckBox style (13x13 box, OptionMark colours) -->
+    <Style TargetType="{x:Type CheckBox}">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource InstallerFocusVisual}"/>
+        <Setter Property="Background" Value="{StaticResource OptionMark.Static.Background}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource OptionMark.Static.Border}"/>
+        <Setter Property="Foreground" Value="{StaticResource PrimaryText.Foreground}"/>
+        <Setter Property="FontFamily" Value="{StaticResource Font.NotoSans}"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type CheckBox}">
+                    <Grid Background="Transparent" SnapsToDevicePixels="True">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="checkBoxBorder" Margin="1" Height="13" Width="13"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                Background="{TemplateBinding Background}"
+                                VerticalAlignment="Center">
+                            <Path x:Name="optionMark" Margin="1" Stretch="None"
+                                  VerticalAlignment="Center" HorizontalAlignment="Center"
+                                  Fill="{StaticResource OptionMark.Static.Glyph}" Opacity="0"
+                                  Data="F1 M 9.97498,1.22334L 4.6983,9.09834L 4.52164,9.09834L 0,5.19331L 1.27664,3.52165L 4.255,6.08833L 8.33331,1.52588e-005L 9.97498,1.22334 Z"/>
+                        </Border>
+                        <ContentPresenter Grid.Column="1" Focusable="False" Margin="4,-1,0,0"
+                                          RecognizesAccessKey="True" VerticalAlignment="Center"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="true">
+                            <Setter Property="Opacity" TargetName="optionMark" Value="1"/>
+                            <Setter Property="Background" TargetName="checkBoxBorder" Value="{StaticResource OptionMark.Static.Checked.Background}"/>
+                            <Setter Property="BorderBrush" TargetName="checkBoxBorder" Value="{StaticResource OptionMark.Static.Checked.Border}"/>
+                        </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True"/>
+                                <Condition Property="IsChecked" Value="True"/>
+                            </MultiTrigger.Conditions>
+                            <Setter Property="Background" TargetName="checkBoxBorder" Value="{StaticResource OptionMark.MouseOver.Checked.Background}"/>
+                            <Setter Property="BorderBrush" TargetName="checkBoxBorder" Value="{StaticResource OptionMark.MouseOver.Checked.Border}"/>
+                        </MultiTrigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True"/>
+                                <Condition Property="IsChecked" Value="False"/>
+                            </MultiTrigger.Conditions>
+                            <Setter Property="Background" TargetName="checkBoxBorder" Value="{StaticResource OptionMark.MouseOver.Background}"/>
+                            <Setter Property="BorderBrush" TargetName="checkBoxBorder" Value="{StaticResource OptionMark.MouseOver.Border}"/>
+                        </MultiTrigger>
+                        <Trigger Property="IsEnabled" Value="false">
+                            <Setter Property="Opacity" Value="0.5"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- textbox.xaml: TextBox.BaseStyle -->
+    <Style TargetType="{x:Type TextBox}">
+        <Setter Property="Background" Value="{StaticResource TextBox.Static.Background}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource TextBox.Static.Border}"/>
+        <Setter Property="Foreground" Value="{StaticResource TextBox.Static.Foreground}"/>
+        <Setter Property="CaretBrush" Value="{StaticResource TextBox.Static.Foreground}"/>
+        <Setter Property="SelectionBrush" Value="{StaticResource TextBox.SelectionBrush}"/>
+        <Setter Property="FontFamily" Value="{StaticResource Font.NotoSans}"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Padding" Value="9,0"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource InstallerFocusVisual}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type TextBox}">
+                    <Border x:Name="border" CornerRadius="3"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
+                        <ScrollViewer x:Name="PART_ContentHost" Focusable="false"
+                                      HorizontalScrollBarVisibility="Hidden"
+                                      VerticalScrollBarVisibility="Hidden"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsEnabled" Value="false">
+                            <Setter Property="Opacity" TargetName="border" Value="0.56"/>
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="true">
+                            <Setter Property="BorderBrush" TargetName="border" Value="{StaticResource TextBox.MouseOver.Border}"/>
+                            <Setter Property="Background" TargetName="border" Value="{StaticResource TextBox.MouseOver.Background}"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="true">
+                            <Setter Property="BorderBrush" TargetName="border" Value="{StaticResource TextBox.Focus.Border}"/>
+                            <Setter Property="Background" TargetName="border" Value="{StaticResource TextBox.Focus.Background}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- MainPage.xaml:48 progress bar: Height 32, Foreground #FF008542, Background Black -->
+    <Style TargetType="{x:Type ProgressBar}">
+        <Setter Property="Height" Value="32"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Foreground" Value="#FF008542"/>
+        <Setter Property="Background" Value="Black"/>
+        <Setter Property="BorderBrush" Value="Black"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ProgressBar}">
+                    <Grid SnapsToDevicePixels="True">
+                        <Border Background="{TemplateBinding Background}"/>
+                        <Border x:Name="PART_Track"/>
+                        <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}"
+                                HorizontalAlignment="Left"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsIndeterminate" Value="true">
+                            <Setter Property="Visibility" TargetName="PART_Indicator" Value="Collapsed"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- RadioButton in the checkbox.xaml visual language (OptionMark
+         colours, round mark) for the maintenance page. -->
+    <Style TargetType="{x:Type RadioButton}">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource InstallerFocusVisual}"/>
+        <Setter Property="Background" Value="{StaticResource OptionMark.Static.Background}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource OptionMark.Static.Border}"/>
+        <Setter Property="Foreground" Value="{StaticResource PrimaryText.Foreground}"/>
+        <Setter Property="FontFamily" Value="{StaticResource Font.NotoSans}"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type RadioButton}">
+                    <Grid Background="Transparent" SnapsToDevicePixels="True">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="radioBorder" Margin="1" Height="13" Width="13"
+                                CornerRadius="7"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                Background="{TemplateBinding Background}"
+                                VerticalAlignment="Center">
+                            <Ellipse x:Name="optionMark" Width="7" Height="7"
+                                     Fill="{StaticResource OptionMark.Static.Glyph}"
+                                     Opacity="0" VerticalAlignment="Center"
+                                     HorizontalAlignment="Center"/>
+                        </Border>
+                        <ContentPresenter Grid.Column="1" Focusable="False" Margin="4,-1,0,0"
+                                          RecognizesAccessKey="True" VerticalAlignment="Center"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="true">
+                            <Setter Property="Opacity" TargetName="optionMark" Value="1"/>
+                            <Setter Property="Background" TargetName="radioBorder" Value="{StaticResource OptionMark.Static.Checked.Background}"/>
+                            <Setter Property="BorderBrush" TargetName="radioBorder" Value="{StaticResource OptionMark.Static.Checked.Border}"/>
+                        </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True"/>
+                                <Condition Property="IsChecked" Value="True"/>
+                            </MultiTrigger.Conditions>
+                            <Setter Property="Background" TargetName="radioBorder" Value="{StaticResource OptionMark.MouseOver.Checked.Background}"/>
+                            <Setter Property="BorderBrush" TargetName="radioBorder" Value="{StaticResource OptionMark.MouseOver.Checked.Border}"/>
+                        </MultiTrigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True"/>
+                                <Condition Property="IsChecked" Value="False"/>
+                            </MultiTrigger.Conditions>
+                            <Setter Property="Background" TargetName="radioBorder" Value="{StaticResource OptionMark.MouseOver.Background}"/>
+                            <Setter Property="BorderBrush" TargetName="radioBorder" Value="{StaticResource OptionMark.MouseOver.Border}"/>
+                        </MultiTrigger>
+                        <Trigger Property="IsEnabled" Value="false">
+                            <Setter Property="Opacity" Value="0.5"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>

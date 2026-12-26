@@ -1,0 +1,228 @@
+<Page x:Class="BedrockLauncher.Pages.Play.Installations.InstallationDataScreen"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+      xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+      mc:Ignorable="d"
+      d:DesignHeight="600" d:DesignWidth="900"
+      Loaded="Page_Loaded"
+      Title="InstallationDataScreen" Width="Auto" Height="Auto" Foreground="{x:Null}"
+      Background="{DynamicResource Background.Dialog}" SnapsToDevicePixels="True">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="60"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="75"/>
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Focusable="False" Grid.ColumnSpan="3" x:Name="Header"
+                       VerticalAlignment="Center" HorizontalAlignment="Center"
+                       Foreground="White" FontWeight="Bold" FontSize="20"/>
+            <Button VerticalAlignment="Center" HorizontalAlignment="Right" Grid.Column="2"
+                    Style="{StaticResource ClosePopupButton}" Click="CloseButton_Click" Margin="0,0,10,0"/>
+        </Grid>
+        <Separator Grid.Row="1"/>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,0">
+            <Button x:Name="WorldsTabButton" Click="WorldsTab_Click" Margin="4,0"
+                    Content="{DynamicResource Feature2_Tab_Worlds}" Style="{DynamicResource DialogButton}"/>
+            <Button x:Name="ScreenshotsTabButton" Click="ScreenshotsTab_Click" Margin="4,0"
+                    Content="{DynamicResource Feature2_Tab_Screenshots}" Style="{DynamicResource DialogButton}"/>
+            <Button x:Name="PacksTabButton" Click="PacksTab_Click" Margin="4,0"
+                    Content="{DynamicResource Feature2_Tab_Packs}" Style="{DynamicResource DialogButton}"/>
+        </StackPanel>
+
+        <Grid Grid.Row="3" Margin="20,12,20,0">
+            <!-- Worlds -->
+            <Grid x:Name="WorldsPanel">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition/>
+                </Grid.RowDefinitions>
+                <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,8">
+                    <Button Click="RefreshWorlds_Click" Margin="4,0" Content="{DynamicResource Feature2_Refresh}" Style="{DynamicResource DialogButton}"/>
+                    <Button Click="OpenWorldsFolder_Click" Margin="4,0" Content="{DynamicResource Feature2_OpenFolder}" Style="{DynamicResource DialogButton}"/>
+                </StackPanel>
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <TextBlock x:Name="WorldsEmptyText" Visibility="Collapsed" Margin="4,12"
+                                   Foreground="{DynamicResource SecondaryText.Foreground}" FontSize="14"
+                                   Text="{DynamicResource Feature2_Worlds_Empty}"/>
+                        <ItemsControl x:Name="WorldsList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource Background.Secondary}" CornerRadius="4" Margin="0,0,0,8" Padding="12,8">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Name}" Foreground="{DynamicResource PrimaryText.Foreground}"
+                                                           FontSize="16" FontWeight="DemiBold" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding MetaText}" Foreground="{DynamicResource SecondaryText.Foreground}" FontSize="12"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button Tag="{Binding}" Click="WorldOpen_Click" Margin="3,0" Content="{DynamicResource Feature2_OpenFolder}" Style="{DynamicResource DialogButton}"/>
+                                                <Button Tag="{Binding}" Click="WorldExport_Click" Margin="3,0" Content="{DynamicResource Feature2_World_Export}" Style="{DynamicResource DialogButton}"/>
+                                                <Button Tag="{Binding}" Click="WorldDuplicate_Click" Margin="3,0" Content="{DynamicResource Feature2_World_Duplicate}" Style="{DynamicResource DialogButton}"/>
+                                                <Button Tag="{Binding}" Click="WorldDelete_Click" Margin="3,0" Content="{DynamicResource GeneralText_Delete}" Style="{DynamicResource DialogButton}"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+
+            <!-- Screenshots -->
+            <Grid x:Name="ScreenshotsPanel" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition/>
+                </Grid.RowDefinitions>
+                <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,8">
+                    <Button Click="RefreshScreenshots_Click" Margin="4,0" Content="{DynamicResource Feature2_Refresh}" Style="{DynamicResource DialogButton}"/>
+                    <Button Click="OpenScreenshotsFolder_Click" Margin="4,0" Content="{DynamicResource Feature2_OpenFolder}" Style="{DynamicResource DialogButton}"/>
+                </StackPanel>
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <TextBlock x:Name="ScreenshotsEmptyText" Visibility="Collapsed" Margin="4,12"
+                                   Foreground="{DynamicResource SecondaryText.Foreground}" FontSize="14"
+                                   Text="{DynamicResource Feature2_Screenshots_Empty}"/>
+                        <ItemsControl x:Name="ScreenshotsList">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel Orientation="Horizontal"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Tag="{Binding}" Click="ScreenshotOpen_Click" Margin="4" Padding="0"
+                                            Background="{DynamicResource Background.Secondary}" BorderThickness="0"
+                                            ToolTip="{Binding ToolTipText}" Cursor="Hand">
+                                        <StackPanel Width="176">
+                                            <Image Source="{Binding Thumbnail}" Width="176" Height="99" Stretch="UniformToFill"/>
+                                            <TextBlock Text="{Binding FileName}" Margin="6,4" FontSize="11"
+                                                       Foreground="{DynamicResource SecondaryText.Foreground}"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+
+            <!-- Packs -->
+            <Grid x:Name="PacksPanel" Visibility="Collapsed" AllowDrop="True"
+                  DragOver="Packs_DragOver" Drop="Packs_Drop">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition/>
+                </Grid.RowDefinitions>
+                <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,8">
+                    <CheckBox x:Name="PackAutoCheckToggle" VerticalAlignment="Center" Margin="4,0"
+                              Foreground="White" Click="PackAutoCheckToggle_Click"/>
+                    <Button x:Name="PackBrowseButton" Click="PackBrowse_Click" Margin="4,0" Style="{DynamicResource DialogButton_Green}"/>
+                    <Button x:Name="PackCheckUpdatesButton" Click="PackCheckUpdates_Click" Margin="4,0" Style="{DynamicResource DialogButton}"/>
+                    <Button Click="RefreshPacks_Click" Margin="4,0" Content="{DynamicResource Feature2_Refresh}" Style="{DynamicResource DialogButton}"/>
+                    <Button Click="OpenResourcePacksFolder_Click" Margin="4,0" Content="{DynamicResource Feature2_Packs_OpenResourceFolder}" Style="{DynamicResource DialogButton}"/>
+                    <Button Click="OpenBehaviorPacksFolder_Click" Margin="4,0" Content="{DynamicResource Feature2_Packs_OpenBehaviorFolder}" Style="{DynamicResource DialogButton}"/>
+                </StackPanel>
+                <Border Grid.Row="1" BorderBrush="{DynamicResource Seperator.Background}" BorderThickness="1"
+                        CornerRadius="4" Padding="12,10" Margin="0,0,0,10">
+                    <TextBlock HorizontalAlignment="Center" FontSize="13"
+                               Foreground="{DynamicResource SecondaryText.Foreground}"
+                               Text="{DynamicResource Feature2_Packs_DropHint}"/>
+                </Border>
+                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <TextBlock Margin="4,0,0,6" FontSize="15" FontWeight="Bold" Foreground="White"
+                                   Text="{DynamicResource Feature2_Packs_Resource}"/>
+                        <TextBlock x:Name="ResourcePacksEmptyText" Visibility="Collapsed" Margin="4,4,4,12"
+                                   Foreground="{DynamicResource SecondaryText.Foreground}" FontSize="13"
+                                   Text="{DynamicResource Feature2_Packs_Empty}"/>
+                        <ItemsControl x:Name="ResourcePacksList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource Background.Secondary}" CornerRadius="4" Margin="0,0,0,8" Padding="12,8">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Name}" Foreground="{DynamicResource PrimaryText.Foreground}"
+                                                           FontSize="15" FontWeight="DemiBold" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding MetaText}" Foreground="{DynamicResource SecondaryText.Foreground}" FontSize="12"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button Tag="{Binding}" Click="PackOpen_Click" Margin="3,0" Content="{DynamicResource Feature2_OpenFolder}" Style="{DynamicResource DialogButton}"/>
+                                                <Button Tag="{Binding}" Click="PackUpdate_Click" Margin="3,0" Content="{Binding UpdateText}" Visibility="{Binding UpdateVisibility}" Style="{DynamicResource DialogButton_Green}"/>
+                                                <Button Tag="{Binding}" Click="PackDelete_Click" Margin="3,0" Content="{DynamicResource GeneralText_Delete}" Style="{DynamicResource DialogButton}"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock Margin="4,10,0,6" FontSize="15" FontWeight="Bold" Foreground="White"
+                                   Text="{DynamicResource Feature2_Packs_Behavior}"/>
+                        <TextBlock x:Name="BehaviorPacksEmptyText" Visibility="Collapsed" Margin="4,4,4,12"
+                                   Foreground="{DynamicResource SecondaryText.Foreground}" FontSize="13"
+                                   Text="{DynamicResource Feature2_Packs_Empty}"/>
+                        <ItemsControl x:Name="BehaviorPacksList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource Background.Secondary}" CornerRadius="4" Margin="0,0,0,8" Padding="12,8">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Name}" Foreground="{DynamicResource PrimaryText.Foreground}"
+                                                           FontSize="15" FontWeight="DemiBold" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding MetaText}" Foreground="{DynamicResource SecondaryText.Foreground}" FontSize="12"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button Tag="{Binding}" Click="PackOpen_Click" Margin="3,0" Content="{DynamicResource Feature2_OpenFolder}" Style="{DynamicResource DialogButton}"/>
+                                                <Button Tag="{Binding}" Click="PackUpdate_Click" Margin="3,0" Content="{Binding UpdateText}" Visibility="{Binding UpdateVisibility}" Style="{DynamicResource DialogButton_Green}"/>
+                                                <Button Tag="{Binding}" Click="PackDelete_Click" Margin="3,0" Content="{DynamicResource GeneralText_Delete}" Style="{DynamicResource DialogButton}"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+        </Grid>
+
+        <StackPanel Grid.Row="4" Margin="20,8,20,0">
+            <ProgressBar x:Name="BusyBar" Height="6" Margin="0,0,0,6" IsIndeterminate="True" Visibility="Collapsed"/>
+            <TextBlock x:Name="StatusText" FontSize="13"
+                       Foreground="{DynamicResource SecondaryText.Foreground}" TextWrapping="Wrap"/>
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Grid.Row="5" Height="45" Margin="15,0">
+            <Button Click="CloseButton_Click" Content="{DynamicResource Feature2_Close}" Style="{DynamicResource DialogButton_Green}"/>
+        </StackPanel>
+    </Grid>
+</Page>

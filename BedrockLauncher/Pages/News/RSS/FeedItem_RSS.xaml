@@ -5,7 +5,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
              xmlns:c="clr-namespace:BedrockLauncher.Classes.Launcher"
-             x:Name="FeedItemEntry" mc:Ignorable="d" Focusable="False" Padding="0" Click="FeedItemEntry_Click"
+             x:Name="FeedItemEntry" mc:Ignorable="d" Padding="0" Click="FeedItemEntry_Click"
              VerticalContentAlignment="Stretch" HorizontalContentAlignment="Stretch" FocusVisualStyle="{DynamicResource BlankFocusVisual}"
              Width="300" Height="200"
              Style="{DynamicResource EmptyButton}" d:DataContext="{d:DesignInstance c:News_RssItem}">

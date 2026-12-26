@@ -55,14 +55,24 @@ namespace BedrockLauncher.Properties
                             Default = JsonConvert.DeserializeObject<LauncherSettings>(json, JsonSerializerSettings)
                                       ?? new LauncherSettings();
                         }
-                        catch
+                        catch (Exception ex)
                         {
+                            // Keep the corrupt file for manual recovery instead
+                            // of silently overwriting it with defaults.
+                            System.Diagnostics.Trace.WriteLine("Settings file is corrupt; using defaults. " + ex.Message);
+                            try
+                            {
+                                File.Copy(settingsPath,
+                                    settingsPath + ".corrupt-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"), false);
+                            }
+                            catch { }
                             Default = new LauncherSettings();
                         }
                     }
                     else Default = new LauncherSettings();
                 }
 
+                Default.Normalize();
                 Default.Init();
             }
             catch (Exception ex)
@@ -77,6 +87,17 @@ namespace BedrockLauncher.Properties
             // Host is registered by MainViewModel; during early splash startup it may still be null.
             MainDataModel.BackwardsCommunicationHost?.UpdateAnimatePageTransitions(_AnimatePageTransitions);
 
+        private static bool _saveErrorShown;
+
+        /// <summary>Repairs nulls that hand-edited JSON can contain.</summary>
+        private void Normalize()
+        {
+            CurrentTheme = string.IsNullOrWhiteSpace(CurrentTheme) ? "LatestUpdate" : CurrentTheme;
+            FixedDirectory = FixedDirectory ?? string.Empty;
+            CurrentInstallationUUID = CurrentInstallationUUID ?? string.Empty;
+            CurrentProfileUUID = CurrentProfileUUID ?? string.Empty;
+        }
+
         public void Save()
         {
             try
@@ -87,12 +108,30 @@ namespace BedrockLauncher.Properties
                     Directory.CreateDirectory(directory);
 
                 string json = JsonConvert.SerializeObject(this, Formatting.Indented);
-                File.WriteAllText(path, json);
+                // Atomic write so a crash cannot corrupt settings.json.
+                string tempPath = path + ".tmp-" + Guid.NewGuid().ToString("N");
+                File.WriteAllText(tempPath, json);
+                if (File.Exists(path)) File.Replace(tempPath, path, null);
+                else File.Move(tempPath, path);
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Trace.WriteLine("Failed to save launcher settings:");
                 System.Diagnostics.Trace.WriteLine(ex);
+                if (!_saveErrorShown)
+                {
+                    _saveErrorShown = true;
+                    try
+                    {
+                        System.Windows.MessageBox.Show(
+                            BedrockLauncher.Localization.Language.LanguageManager.GetResource("Error_SaveSettingsFailed_Text") as string
+                                ?? "Could not save settings. Check that the launcher folder is writable; changes will not be kept.",
+                            BedrockLauncher.Localization.Language.LanguageManager.GetResource("Error_SaveSettingsFailed_Title") as string
+                                ?? "Save failed",
+                            System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+                    }
+                    catch { }
+                }
             }
         }
 
@@ -165,6 +204,54 @@ namespace BedrockLauncher.Properties
             set { _ShowGDK = value; }
         }
         public int CurrentInsiderAccountIndex { get; set; } = 0;
+        /// <summary>Download and install launcher updates automatically on startup.</summary>
+        public bool AutoUpdate { get; set; } = true;
+        /// <summary>Zip-backup the installation's save data before playing (keeps the newest 3).</summary>
+        public bool AutoBackupBeforePlay { get; set; } = false;
+
+        // ---- Toolbox features (ToolboxFeatures3) ----
+        /// <summary>Select the most recently played installation on startup.</summary>
+        public bool RestoreLastInstallation { get; set; } = true;
+        /// <summary>Play automatically after launch (countdown, cancellable).</summary>
+        public bool AutoPlayOnStartup { get; set; } = false;
+        public bool MinimizeOnGameStart { get; set; } = false;
+        public bool RestoreOnGameExit { get; set; } = false;
+        public bool TrayResident { get; set; } = false;
+        public bool StartMinimized { get; set; } = false;
+        public bool DisableAnimations { get; set; } = false;
+        /// <summary>0 = small, 1 = standard, 2 = large.</summary>
+        public int FontSizeMode { get; set; } = 1;
+        public bool CompactDisplay { get; set; } = false;
+        public string CustomBackgroundPath { get; set; } = string.Empty;
+        public bool StartupSoundEnabled { get; set; } = false;
+        /// <summary>0 = beep, 1 = system asterisk, 2 = system exclamation, 3 = melody.</summary>
+        public int StartupSoundKind { get; set; } = 0;
+        /// <summary>Generations kept by the pre-play auto backup (1-10).</summary>
+        public int AutoBackupGenerations { get; set; } = 3;
+        /// <summary>Soft cap for the auto-backup folder, in MB (0 = no cap).</summary>
+        public int AutoBackupMaxSizeMB { get; set; } = 0;
+        public bool AutoClearOldCache { get; set; } = false;
+
+        // ---- Toolbox features (ToolboxFeatures6) ----
+        /// <summary>Offer to download a newly detected Minecraft release (off by default).</summary>
+        public bool AutoDownloadNewVersion { get; set; } = false;
+        /// <summary>Download bandwidth cap in KB/s (0 = unlimited).</summary>
+        public int DownloadBandwidthLimitKBps { get; set; } = 0;
+        public bool ProxyEnabled { get; set; } = false;
+        public string ProxyHost { get; set; } = string.Empty;
+        public int ProxyPort { get; set; } = 8080;
+        /// <summary>Skip network checks (update auto-install, etc.) where possible.</summary>
+        public bool OfflineMode { get; set; } = false;
+        /// <summary>Whole-UI text scale in percent (80-150, 100 = standard).</summary>
+        public int TextScalePercent { get; set; } = 100;
+        public bool HighContrastMode { get; set; } = false;
+
+        // ---- Crash report (CrashReport) ----
+        /// <summary>Show a Java-launcher-style report when the game crashes.</summary>
+        public bool CrashReportEnabled { get; set; } = true;
+        /// <summary>Sessions shorter than this many seconds count as a crash
+        /// even with exit code 0 (0 disables the short-session rule).</summary>
+        public int CrashReportShortSessionSeconds { get; set; } = 20;
 
     }
 }

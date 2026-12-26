@@ -37,7 +37,7 @@ namespace BedrockLauncher.Handlers
             get
             {
                 string path = Path.Combine(AppContext.BaseDirectory, "data");
-                Directory.CreateDirectory(path);
+                try { Directory.CreateDirectory(path); } catch { /* read-only install folder */ }
                 return path;
             }
         }
@@ -51,28 +51,39 @@ namespace BedrockLauncher.Handlers
 
         private string GetFixedPath()
         {
-            string FixedDirectory = string.Empty;
-            if (Properties.LauncherSettings.Default.FixedDirectory == string.Empty)
-            {
-                FixedDirectory = DefaultLocation;
-            }
-            else FixedDirectory = Properties.LauncherSettings.Default.FixedDirectory;
+            string fixedDirectory = Properties.LauncherSettings.Default.FixedDirectory;
+            if (string.IsNullOrWhiteSpace(fixedDirectory))
+                fixedDirectory = DefaultLocation;
 
-            if (!Directory.Exists(FixedDirectory))
+            try
             {
-                try
-                {
-                    Directory.CreateDirectory(FixedDirectory);
-                }
-                catch (DirectoryNotFoundException)
-                {
-                    Trace.WriteLine("Unable to Create Fixed Directory. Reverting to Fallback");
-                    Properties.LauncherSettings.Default.FixedDirectory = string.Empty;
-                    FixedDirectory = DefaultLocation;
-                }
-                
+                Directory.CreateDirectory(fixedDirectory);
+                return fixedDirectory;
             }
-            return FixedDirectory;
+            catch (Exception ex)
+            {
+                Trace.WriteLine("Unable to create fixed directory, reverting to fallback: " + ex.Message);
+                try { Directory.CreateDirectory(DefaultLocation); } catch { }
+                return DefaultLocation;
+            }
+        }
+
+        /// <summary>
+        /// Combines a single folder-name segment under a root, refusing
+        /// anything that would escape the root ("..", absolute paths, ...).
+        /// Falls back to a safe folder name inside the root.
+        /// </summary>
+        internal static string SafeCombine(string root, string segment, string fallbackSegment)
+        {
+            if (string.IsNullOrEmpty(root)) return string.Empty;
+            string rootFull = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (!string.IsNullOrWhiteSpace(segment))
+            {
+                string candidate = Path.GetFullPath(Path.Combine(rootFull, segment));
+                if (candidate.StartsWith(rootFull + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    return candidate;
+            }
+            return Path.Combine(rootFull, BLProfileList.ValidatePathName(fallbackSegment));
         }
 
         public string GetSettingsFilePath() => Path.Combine(ExecutableDataDirectory, SettingsFileName);
@@ -90,23 +101,25 @@ namespace BedrockLauncher.Handlers
         public string GetProfilePath(string profileUUID)
         {
             if (string.IsNullOrEmpty(profileUUID)) return string.Empty;
-            else if (!MainDataModel.Default.Config.profiles.ContainsKey(profileUUID)) return string.Empty;
-            var profile = MainDataModel.Default.Config.profiles[profileUUID];
-            return Path.Combine(CurrentLocation, InstallationsFolderName, profile.ProfilePath);
+            var profiles = MainDataModel.Default.Config?.profiles;
+            if (profiles == null || !profiles.TryGetValue(profileUUID, out var profile) || profile == null)
+                return string.Empty;
+            return SafeCombine(
+                Path.Combine(CurrentLocation, InstallationsFolderName),
+                profile.ProfilePath,
+                profileUUID);
         }
         public string GetInstallationPath(string profileUUID, string installationDirectory)
         {
-            string ProfilePath = GetProfilePath(profileUUID);
-            if (string.IsNullOrEmpty(ProfilePath)) return string.Empty;
-            string InstallationsPath = Path.Combine(ProfilePath, installationDirectory);
-            return Path.Combine(CurrentLocation, InstallationsFolderName, InstallationsPath);
+            string profilePath = GetProfilePath(profileUUID);
+            if (string.IsNullOrEmpty(profilePath)) return string.Empty;
+            return SafeCombine(profilePath, installationDirectory, "_installation");
         }
         public string GetInstallationPackageDataPath(string profileUUID, string installationDirectory)
         {
-            string ProfilePath = GetProfilePath(profileUUID);
-            if (string.IsNullOrEmpty(ProfilePath)) return string.Empty;
-            string InstallationsPath = Path.Combine(ProfilePath, installationDirectory);
-            return Path.Combine(CurrentLocation, InstallationsFolderName, InstallationsPath, PackageDataFolderName);
+            string installationPath = GetInstallationPath(profileUUID, installationDirectory);
+            if (string.IsNullOrEmpty(installationPath)) return string.Empty;
+            return Path.Combine(installationPath, PackageDataFolderName);
         }
 
 

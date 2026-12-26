@@ -77,17 +77,31 @@ namespace BedrockLauncher.Pages.Welcome
 
             void Page5() => welcomePage.WelcomePageFrame.Navigate(pageFive ??= new WelcomePageFive());
 
-            void Page6(bool _backup)
+            async void Page6(bool _backup)
             {
-                if (_backup)
-                {
-                    // BackupHandler removed
-                }
-
-                Task.Run(Program.OnApplicationRefresh);
                 ViewModels.MainViewModel.Default.SetOverlayFrame(null, true);
                 Properties.LauncherSettings.Default.IsFirstLaunch = false;
                 Properties.LauncherSettings.Default.Save();
+
+                if (_backup)
+                {
+                    // Actually back up existing save data into a recovery
+                    // installation, as the checkbox promises.
+                    try
+                    {
+                        MainDataModel.Default.LoadConfig();
+                        await Handlers.SaveDataRecoveryHandler.BackupAsync(
+                            UpdateProcessor.Enums.VersionType.Release, quietIfNothing: true);
+                        await Handlers.SaveDataRecoveryHandler.BackupAsync(
+                            UpdateProcessor.Enums.VersionType.Preview, quietIfNothing: true);
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Trace.WriteLine("Welcome save-data backup failed: " + ex);
+                    }
+                }
+
+                await Program.OnApplicationRefresh();
             }
         }
     }

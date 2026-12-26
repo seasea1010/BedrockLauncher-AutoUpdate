@@ -9,9 +9,17 @@ namespace JemExtensions
         {
             try
             {
+                // Links come from remote feeds: only ever open http/https,
+                // never arbitrary protocol handlers or local programs.
+                if (!Uri.TryCreate(url, UriKind.Absolute, out Uri uri) ||
+                    (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+                {
+                    Debug.WriteLine("Refusing to open non-web link: " + url);
+                    return;
+                }
                 var psi = new ProcessStartInfo
                 {
-                    FileName = url,
+                    FileName = uri.AbsoluteUri,
                     UseShellExecute = true
                 };
                 Process.Start(psi);

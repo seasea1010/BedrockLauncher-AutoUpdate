@@ -52,7 +52,8 @@ namespace BedrockLauncher.Pages.Settings.Versions
             if (!hasInitalized)
             {
                 if (MainDataModel.Default.Versions.Count == 0)
-                    await Task.Run(Program.OnApplicationRefresh);
+                    await UiFeedback.RunGuarded(() => Task.Run(Program.OnApplicationRefresh),
+                        "バージョン一覧の取得", "Loading the version list");
 
                 foreach (var ver in MainDataModel.Default.Versions) ver.UpdateFolderSize();
                 RefreshVersionsList(sender, e);
@@ -62,9 +63,22 @@ namespace BedrockLauncher.Pages.Settings.Versions
 
         private async void RefreshButton_Click(object sender, RoutedEventArgs e)
         {
-            await Task.Run(Program.OnApplicationRefresh);
-            foreach (var ver in MainDataModel.Default.Versions) ver.UpdateFolderSize();
-            RefreshVersionsList(sender, e);
+            RefreshButton.IsEnabled = false;
+            AddButton.IsEnabled = false;
+            try
+            {
+                await UiFeedback.RunGuarded(async () =>
+                {
+                    await Task.Run(Program.OnApplicationRefresh);
+                    foreach (var ver in MainDataModel.Default.Versions) ver.UpdateFolderSize();
+                    RefreshVersionsList(sender, e);
+                }, "バージョン一覧の更新", "Refreshing the version list");
+            }
+            finally
+            {
+                RefreshButton.IsEnabled = true;
+                AddButton.IsEnabled = true;
+            }
         }
 
         private void CollectionViewSource_Filter(object sender, FilterEventArgs e) => e.Accepted = FilterSortingHandler.Filter_VersionList(e.Item);
@@ -79,9 +93,18 @@ namespace BedrockLauncher.Pages.Settings.Versions
             if (ofd.ShowDialog() == System.Windows.Forms.DialogResult.OK)
             {
                 string fileToImport = ofd.FileName;
-                await MainDataModel.Default.PackageManager.AddPackage(fileToImport);
-                await Task.Run(Program.OnApplicationRefresh);
-                foreach (var ver in MainDataModel.Default.Versions) ver.UpdateFolderSize();
+                AddButton.IsEnabled = false;
+                try
+                {
+                    await UiFeedback.RunGuarded(async () =>
+                    {
+                        await MainDataModel.Default.PackageManager.AddPackage(fileToImport);
+                        await Task.Run(Program.OnApplicationRefresh);
+                        foreach (var ver in MainDataModel.Default.Versions) ver.UpdateFolderSize();
+                        RefreshVersionsList(sender, e);
+                    }, "パッケージの取り込み", "Importing the package");
+                }
+                finally { AddButton.IsEnabled = true; }
             }
         }
     }

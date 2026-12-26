@@ -59,7 +59,7 @@ namespace BedrockLauncher.Classes.Launcher
         }
 
 
-        public override string ImageUrl { get => Constants.RSS_LAUNCHER_IMG_PATH + newsPageImage.url; }
+        public override string ImageUrl { get => newsPageImage?.url != null ? Constants.RSS_LAUNCHER_IMG_PATH + newsPageImage.url : Constants.RSS_FALLBACK_IMG; }
         public override double ImageWidth { get => GetWidth(); }
         public override double ImageHeight { get => GetHeight(); }
         public override string Title { get => title; }

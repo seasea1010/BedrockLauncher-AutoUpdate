@@ -51,6 +51,7 @@ namespace BedrockLauncher.Pages
         {
             this.DataContext = MainDataModel.Default;
             InitializeComponent();
+            InitSidebarPanel();
         }
 
         private void CancelButton_Click(object sender, RoutedEventArgs e) => MainDataModel.Default.PackageManager.Cancel();

@@ -27,18 +27,22 @@ namespace JemExtensions
 
         public static string GetAvaliableFileName(string fileName, string directory, string format = "_{0}")
         {
-            int i = 0;
+            // Never returns empty: an empty name would make callers operate
+            // on the directory itself. Files and folders both count as taken.
+            string baseName = Path.GetFileNameWithoutExtension(fileName);
+            if (string.IsNullOrWhiteSpace(baseName) || baseName == "." || baseName == "..")
+                baseName = "package";
+            string extension = Path.GetExtension(fileName);
 
-            string newFileName = fileName;
-
-            if (!File.Exists(Path.Combine(directory, newFileName))) return newFileName;
-            else while (File.Exists(Path.Combine(directory, newFileName)))
-                {
-                    i++;
-                    newFileName = Path.GetFileNameWithoutExtension(fileName) + string.Format(format, i) + "." + Path.GetExtension(fileName);
-                }
-
-            return string.Empty;
+            string candidate = baseName + extension;
+            for (int i = 1;
+                 File.Exists(Path.Combine(directory, candidate)) ||
+                 Directory.Exists(Path.Combine(directory, candidate));
+                 i++)
+            {
+                candidate = baseName + string.Format(format, i) + extension;
+            }
+            return candidate;
         }
 
         public static void CopyTo(this DirectoryInfo source, DirectoryInfo target)

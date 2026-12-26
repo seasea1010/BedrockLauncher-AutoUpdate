@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
@@ -43,7 +43,7 @@ namespace BedrockLauncher.Handlers
                 $"{BackupPrefix(installation)}{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.zip");
             string temporary = destination + ".tmp";
 
-            await RunWithProgress(async () =>
+            bool succeeded = await RunWithProgress(async () =>
             {
                 try
                 {
@@ -58,7 +58,8 @@ namespace BedrockLauncher.Handlers
                 }
             });
 
-            Process.Start("explorer.exe", $"/select,\"{destination}\"");
+            if (succeeded && File.Exists(destination))
+                Process.Start("explorer.exe", $"/select,\"{destination}\"");
         }
 
         public static async Task RestoreAsync(BLInstallation installation)
@@ -97,7 +98,8 @@ namespace BedrockLauncher.Handlers
                 return;
 
             string archive = dialog.FileName;
-            string previous = target + RestoreSuffix + DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            string previous = target + RestoreSuffix + DateTime.Now.ToString("yyyyMMdd-HHmmss")
+                              + "-" + Guid.NewGuid().ToString("N").Substring(0, 8);
 
             var answer = await DialogPrompt.ShowDialog_YesNo(
                 "Restore backup", //TODO: Localize String
@@ -107,12 +109,36 @@ namespace BedrockLauncher.Handlers
             if (answer != System.Windows.Forms.DialogResult.Yes)
                 return;
 
+            // Validate the archive before touching current data.
+            try
+            {
+                using var validation = ZipFile.OpenRead(archive);
+                if (validation.Entries.Count == 0)
+                    throw new InvalidDataException("The backup archive is empty.");
+                string root = Path.GetFullPath(target) + Path.DirectorySeparatorChar;
+                foreach (var entry in validation.Entries)
+                {
+                    string destination = Path.GetFullPath(Path.Combine(target, entry.FullName));
+                    if (!destination.StartsWith(root, StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(destination, Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("The backup contains an entry outside the installation folder: " + entry.FullName);
+                    if (entry.FullName.Contains(":"))
+                        throw new InvalidDataException("The backup contains an invalid entry name: " + entry.FullName);
+                }
+            }
+            catch (Exception ex)
+            {
+                await ShowMessage("Restore backup", "This backup cannot be restored: " + ex.Message);
+                return;
+            }
+
             await RunWithProgress(async () =>
             {
+                bool targetExisted = Directory.Exists(target);
                 bool movedAside = false;
                 try
                 {
-                    if (Directory.Exists(target))
+                    if (targetExisted)
                     {
                         Directory.Move(target, previous);
                         movedAside = true;
@@ -123,11 +149,19 @@ namespace BedrockLauncher.Handlers
                 }
                 catch
                 {
-                    // Put the previous data back so a failed restore never loses anything.
-                    if (Directory.Exists(target))
-                        Directory.Delete(target, true);
+                    // Put the previous data back so a failed restore never
+                    // loses anything. If moving it aside failed, the current
+                    // data is still in place and must not be touched.
                     if (movedAside)
+                    {
+                        if (Directory.Exists(target))
+                            Directory.Delete(target, true);
                         Directory.Move(previous, target);
+                    }
+                    else if (!targetExisted && Directory.Exists(target))
+                    {
+                        Directory.Delete(target, true);
+                    }
                     throw;
                 }
             });
@@ -185,7 +219,7 @@ namespace BedrockLauncher.Handlers
             Directory.CreateDirectory(target);
         }
 
-        private static async Task RunWithProgress(Func<Task> work)
+        private static async Task<bool> RunWithProgress(Func<Task> work)
         {
             var progress = MainDataModel.Default.ProgressBarState;
             progress.SetProgressBarVisibility(true);
@@ -194,11 +228,13 @@ namespace BedrockLauncher.Handlers
             try
             {
                 await work();
+                return true;
             }
             catch (Exception ex)
             {
                 Trace.WriteLine($"Installation backup/restore failed: {ex}");
                 await MainDataModel.BackwardsCommunicationHost.exceptionmsg(ex);
+                return false;
             }
             finally
             {

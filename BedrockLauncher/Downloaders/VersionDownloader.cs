@@ -1,4 +1,4 @@
-using BedrockLauncher.Classes;
+﻿using BedrockLauncher.Classes;
 using System;
 using System.IO;
 using System.Threading;
@@ -56,13 +56,13 @@ namespace BedrockLauncher.Downloaders
             string GetUpdateIdentity(string packageID)
             {
                 if (packageID == Constants.LATEST_BETA_UUID)
-                    return latestBetaRef.PackageID;
+                    return latestBetaRef?.PackageID ?? packageID;
 
                 if (packageID == Constants.LATEST_RELEASE_UUID)
-                    return latestReleaseRef.PackageID;
+                    return latestReleaseRef?.PackageID ?? packageID;
 
                 if (packageID == Constants.LATEST_PREVIEW_UUID)
-                    return latestPreviewRef.PackageID;
+                    return latestPreviewRef?.PackageID ?? packageID;
 
                 return packageID;
             }
@@ -107,8 +107,11 @@ namespace BedrockLauncher.Downloaders
                 OnLoad && Debugger.IsAttached
                     ? Constants.Debugging.RetriveNewVersionsOnLoad
                     : true;
+            if (!AllowUpdating) return;
 
-            versions.Clear();
+            // Build into a scratch list and swap at the end, so a failed
+            // refresh keeps the previously loaded versions.
+            var newVersions = new ObservableCollection<MCVersion>();
 
             int userIndex =
                 Properties.LauncherSettings.Default.CurrentInsiderAccountIndex;
@@ -128,7 +131,7 @@ namespace BedrockLauncher.Downloaders
 
             foreach (VersionInfoJson entry in versionList)
             {
-                versions.Add(new MCVersion(
+                newVersions.Add(new MCVersion(
                     entry.GetUUID().ToString(),
                     entry.GetUUID().ToString(),
                     GetRealVersion(entry.GetVersion()),
@@ -138,22 +141,23 @@ namespace BedrockLauncher.Downloaders
                     entry.GetRequiredGdkPackage()));
             }
 
-            versions.Sort((x, y) => x.Compare(y));
+            newVersions.Sort((x, y) => x.Compare(y));
 
-            MCVersion latestRelease = versions.First(
+            // Offline first run / arch mismatch: any of these may be absent.
+            MCVersion latestRelease = newVersions.FirstOrDefault(
                 x => x.IsRelease &&
                 VersionDbExtensions.DoesVersionArchMatch(
                     Constants.CurrentArchitecture,
                     x.Architecture));
 
-            MCVersion? latestBeta = versions.FirstOrDefault(
+            MCVersion? latestBeta = newVersions.FirstOrDefault(
                 x => x.IsBeta &&
                 VersionDbExtensions.DoesVersionArchMatch(
                     Constants.CurrentArchitecture,
                     x.Architecture),
                 null);
 
-            MCVersion latestPreview = versions.First(
+            MCVersion latestPreview = newVersions.FirstOrDefault(
                 x => x.IsPreview &&
                 VersionDbExtensions.DoesVersionArchMatch(
                     Constants.CurrentArchitecture,
@@ -163,42 +167,46 @@ namespace BedrockLauncher.Downloaders
             latestBetaRef = latestBeta;
             latestPreviewRef = latestPreview;
 
-            MCVersion latest_preview = new MCVersion(
-                Constants.LATEST_PREVIEW_UUID,
-                Constants.LATEST_PREVIEW_UUID,
-                Application.Current.Resources["EditInstallationScreen_LatestPreview"].ToString(),
-                latestPreview.Type,
-                Constants.CurrentArchitecture,
-                latestPreview.PackageType,
-                latestPreview.RequiredGdkPackage);
+            if (latestPreview != null)
+            {
+                newVersions.Insert(0, new MCVersion(
+                    Constants.LATEST_PREVIEW_UUID,
+                    Constants.LATEST_PREVIEW_UUID,
+                    Application.Current.Resources["EditInstallationScreen_LatestPreview"].ToString(),
+                    latestPreview.Type,
+                    Constants.CurrentArchitecture,
+                    latestPreview.PackageType,
+                    latestPreview.RequiredGdkPackage));
+            }
 
-            MCVersion latest_release = new MCVersion(
-                Constants.LATEST_RELEASE_UUID,
-                Constants.LATEST_RELEASE_UUID,
-                Application.Current.Resources["EditInstallationScreen_LatestRelease"].ToString(),
-                latestRelease.Type,
-                Constants.CurrentArchitecture,
-                latestRelease.PackageType,
-                latestRelease.RequiredGdkPackage);
-
-            versions.Insert(0, latest_preview);
-            versions.Insert(0, latest_release);
+            if (latestRelease != null)
+            {
+                newVersions.Insert(0, new MCVersion(
+                    Constants.LATEST_RELEASE_UUID,
+                    Constants.LATEST_RELEASE_UUID,
+                    Application.Current.Resources["EditInstallationScreen_LatestRelease"].ToString(),
+                    latestRelease.Type,
+                    Constants.CurrentArchitecture,
+                    latestRelease.PackageType,
+                    latestRelease.RequiredGdkPackage));
+            }
 
             if (latestBeta != null)
             {
-                MCVersion latest_beta = new MCVersion(
+                newVersions.Insert(0, new MCVersion(
                     Constants.LATEST_BETA_UUID,
                     Constants.LATEST_BETA_UUID,
                     Application.Current.Resources["EditInstallationScreen_LatestBeta"].ToString(),
                     latestBeta.Type,
                     Constants.CurrentArchitecture,
                     latestBeta.PackageType,
-                    latestBeta.RequiredGdkPackage);
-
-                versions.Insert(0, latest_beta);
+                    latestBeta.RequiredGdkPackage));
             }
 
-            await SyncUpLocalVersions(versions, OnLoad);
+            await SyncUpLocalVersions(newVersions, OnLoad);
+
+            versions.Clear();
+            foreach (var version in newVersions) versions.Add(version);
 
             string GetRealVersion(string versionS)
             {

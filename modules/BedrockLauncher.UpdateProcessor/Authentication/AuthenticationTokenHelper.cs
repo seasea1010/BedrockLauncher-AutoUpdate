@@ -1,4 +1,4 @@
-using BedrockLauncher.UpdateProcessor.Extensions;
+﻿using BedrockLauncher.UpdateProcessor.Extensions;
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -29,8 +29,8 @@ namespace BedrockLauncher.UpdateProcessor.Authentication
 
             try
             {
-                InteropExtensions.LoadLibrary(dllImport);
-                isTokenBrokerAvailable = true;
+                // LoadLibrary returns Zero on failure instead of throwing.
+                isTokenBrokerAvailable = InteropExtensions.LoadLibrary(dllImport) != IntPtr.Zero;
             }
             catch
             {

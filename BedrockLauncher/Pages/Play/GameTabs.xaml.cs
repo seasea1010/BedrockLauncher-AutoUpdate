@@ -109,8 +109,14 @@ namespace BedrockLauncher.Pages.Play
 
         #endregion
 
+        private bool _initialNavigationDone;
+
         private void Page_Loaded(object sender, RoutedEventArgs e)
         {
+            // Only the first display goes to Play; later visits keep the
+            // sub-tab the user was on.
+            if (_initialNavigationDone) return;
+            _initialNavigationDone = true;
             ResetButtonManager(null);
             ButtonManager_Base(PlayButton.Name);
         }

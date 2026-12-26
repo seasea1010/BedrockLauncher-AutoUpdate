@@ -7,7 +7,7 @@
              xmlns:classes="clr-namespace:BedrockLauncher.Classes.Launcher"
              xmlns:sys="clr-namespace:System;assembly=mscorlib"
              x:Name="FeedItemEntry" mc:Ignorable="d" d:DataContext="{d:DesignInstance classes:NewsItem_Official}"
-             Focusable="False" Padding="0" Click="FeedItemEntry_Click"
+             Padding="0" Click="FeedItemEntry_Click"
              Style="{DynamicResource EmptyButton}" BorderThickness="0" Width="400"
              HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
     <Button.Resources>

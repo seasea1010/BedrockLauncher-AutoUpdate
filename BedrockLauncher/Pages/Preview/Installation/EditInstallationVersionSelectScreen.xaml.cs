@@ -1,4 +1,4 @@
-using BedrockLauncher.Classes;
+﻿using BedrockLauncher.Classes;
 using JemExtensions;
 using System;
 using System.Collections.Generic;
@@ -23,7 +23,8 @@ namespace BedrockLauncher.Pages.Preview.Installation
     {
         private ViewModels.EditInstallationVersionSelectViewModel MainContext => (ViewModels.EditInstallationVersionSelectViewModel)this.DataContext;
 
-        private bool IsDone = false;
+        private readonly TaskCompletionSource<string> _completion =
+            new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         private string SelectedVersionUUID = string.Empty;
         public EditInstallationVersionSelectScreen()
         {
@@ -78,8 +79,8 @@ namespace BedrockLauncher.Pages.Preview.Installation
                 if (o == null) SelectedVersionUUID = string.Empty;
                 else SelectedVersionUUID = o.UUID;
             }
-            IsDone = true;
             ViewModels.MainViewModel.Default.SetDialogFrame(null);
+            _completion.TrySetResult(SelectedVersionUUID);
         }
 
         private void CheckBox_Checked(object sender, RoutedEventArgs e)
@@ -93,10 +94,6 @@ namespace BedrockLauncher.Pages.Preview.Installation
 
         private void CloseButton_Click(object sender, RoutedEventArgs e) => Finish();
 
-        public async Task<string> GetVersionUUID() => await Task.Run(() =>
-                                                               {
-                                                                   while (!IsDone) { }
-                                                                   return SelectedVersionUUID;
-                                                               });
+        public Task<string> GetVersionUUID() => _completion.Task;
     }
 }

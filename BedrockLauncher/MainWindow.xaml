@@ -13,6 +13,8 @@
         d:DataContext="{d:DesignInstance Type=viewModels:MainViewModel}"
         mc:Ignorable="d"
         MouseDown="Window_MouseDown"
+        AllowDrop="True" DragOver="Window_DragOver" Drop="Window_Drop"
+        PreviewKeyDown="Window_PreviewKeyDown"
         Title="{DynamicResource ResourceKey=MainWindow_Title}"
         Height="700" Width="1016" 
         Foreground="{x:Null}" 

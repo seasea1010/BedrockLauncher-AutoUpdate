@@ -38,19 +38,23 @@ namespace JemExtensions
 
             // Note that this will give us a good DirectoryInfo even if destinationDirectoryName exists:
             DirectoryInfo di = Directory.CreateDirectory(destinationDirectoryName);
-            string destinationDirectoryFullPath = di.FullName;
+            string destinationDirectoryFullPath = di.FullName.TrimEnd(
+                Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
             int count = 0;
             foreach (ZipArchiveEntry entry in source.Entries)
             {
 
-                if (cancelSource.IsCancellationRequested) throw new TaskCanceledException(nameof(source));
+                if (cancelSource != null && cancelSource.IsCancellationRequested) throw new TaskCanceledException(nameof(source));
 
                 count++;
-                string decodedFullName = WebUtility.UrlDecode(entry.FullName);
+                string decodedFullName = entry.FullName;
                 string fileDestinationPath = Path.GetFullPath(Path.Combine(destinationDirectoryFullPath, decodedFullName));
 
-                if (!fileDestinationPath.StartsWith(destinationDirectoryFullPath, StringComparison.OrdinalIgnoreCase))
+                // Separator-boundary check: a sibling folder whose name merely
+                // starts with the destination name is still outside.
+                if (!fileDestinationPath.Equals(destinationDirectoryFullPath, StringComparison.OrdinalIgnoreCase) &&
+                    !fileDestinationPath.StartsWith(destinationDirectoryFullPath + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("File is extracting to outside of the folder specified.");
 
                 var zipProgress = new ZipProgress(source.Entries.Count, count, decodedFullName);

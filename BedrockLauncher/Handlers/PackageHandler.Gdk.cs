@@ -1,4 +1,4 @@
-using BedrockLauncher.Classes;
+﻿using BedrockLauncher.Classes;
 using BedrockLauncher.Enums;
 using BedrockLauncher.Exceptions;
 using BedrockLauncher.UI.Pages.Common;
@@ -71,6 +71,7 @@ namespace BedrockLauncher.Handlers
                 }
                 else
                 {
+                    CrashReport.SpawnWatcherIfNeeded(process.Id);
                     process.Dispose();
                     await Application.Current.Dispatcher.InvokeAsync(
                         () => Application.Current.MainWindow?.Close());
@@ -103,6 +104,14 @@ namespace BedrockLauncher.Handlers
             MCVersion v,
             string installationDataPath = null)
         {
+            // Install / Repair replaces the registered package; never while
+            // the game is running. (PlayGdkPackage is guarded at its
+            // install/replace steps instead, so re-activating the exact
+            // already-installed package stays possible.)
+            if (!EnsureGameNotRunning("バージョンのインストール／修復",
+                    "installing/repairing the version"))
+                return;
+
             try
             {
                 StartTask();
@@ -598,7 +607,7 @@ namespace BedrockLauncher.Handlers
 
                 string command =
                     $"Remove-AppxPackage -Package " +
-                    $"'{PowerShellPackageCommand.Escape(packageFullName)}'";
+                    $"'{PowerShellPackageCommand.Escape(packageFullName)}' -PreserveApplicationData -ErrorAction Stop";
 
                 await PowerShellPackageCommand.RunAsync(
                     command,
@@ -818,7 +827,8 @@ namespace BedrockLauncher.Handlers
                     Path.Combine(
                         localAppData,
                         SaveDataBackupFolderName,
-                        $"{Constants.GetPackageFamily(type)}_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}");
+                        $"{Constants.GetPackageFamily(type)}_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}" +
+                        "-" + Guid.NewGuid().ToString("N").Substring(0, 8));
 
                 Directory.CreateDirectory(
                     Path.GetDirectoryName(backup));
@@ -835,8 +845,11 @@ namespace BedrockLauncher.Handlers
             }
             catch (Exception ex)
             {
-                Trace.WriteLine(
-                    $"Could not protect save data before removal: {ex}");
+                // Removing the package now could delete the worlds Windows
+                // walks into, so the removal must not proceed.
+                throw new InvalidOperationException(
+                    "Save data could not be moved aside, so the package removal was stopped " +
+                    "to protect your worlds. Close Minecraft and try again. (" + ex.Message + ")", ex);
             }
 
             return guard;
@@ -979,6 +992,12 @@ namespace BedrockLauncher.Handlers
 
             public async Task InstallExactAsync(GdkLaunchRequest request)
             {
+                // Installing/updating the package in place is a replacement:
+                // stop before downloading anything when the game is running.
+                // This also covers the Play path, whose entry is not guarded.
+                ThrowIfGameRunning("Minecraftパッケージのインストール／置き換え",
+                    "installing/replacing the Minecraft package");
+
                 if (!File.Exists(version.GdkPackageFilePath) &&
                     !handler.VersionDownloader.HasGdkDownloadResource(version))
                 {
@@ -1012,10 +1031,25 @@ namespace BedrockLauncher.Handlers
                 }
                 catch (GdkDeploymentRejectedException e) when (e.DeploymentHResult != GdkLaunchPipeline.ErrorInstallPackageDowngrade)
                 {
-                    // A damaged download would be rejected on every retry; removing it makes the next install download
-                    // it again. (A downgrade refusal says nothing about the file, so it is kept for that case.)
-                    LogGdk($"Removing {packagePath} after Windows rejected it, so the next install downloads it again.");
-                    handler.SafeDeleteFile(packagePath);
+                    // Rejection has many causes unrelated to the file (disk
+                    // full, volume offline, Gaming Services hiccup). Never
+                    // delete what may be the only copy of an unavailable
+                    // version: quarantine it so the next install downloads
+                    // afresh while the file stays recoverable.
+                    try
+                    {
+                        string quarantined = packagePath + ".rejected-" +
+                                             DateTime.Now.ToString("yyyyMMdd-HHmmss");
+                        if (File.Exists(packagePath) && !File.Exists(quarantined))
+                        {
+                            File.Move(packagePath, quarantined);
+                            LogGdk($"Windows rejected {packagePath}; kept it as {quarantined} instead of deleting it.");
+                        }
+                    }
+                    catch (Exception quarantineError)
+                    {
+                        LogGdk($"Could not quarantine rejected package {packagePath}: {quarantineError.Message}");
+                    }
                     version.UpdateFolderSize();
                     throw;
                 }
@@ -1061,6 +1095,12 @@ namespace BedrockLauncher.Handlers
 
             public async Task RemovePackageAsync(InstalledPackageInfo package, bool launcherRegistration)
             {
+                // Replace step of the pipeline (also reached from Play after
+                // the user's replace confirmation): never remove the package
+                // while the game is running.
+                ThrowIfGameRunning("インストール済みMinecraftパッケージの削除",
+                    "removing the installed Minecraft package");
+
                 if (!launcherRegistration)
                 {
                     // Installed by the Xbox app / Store: its drive is where the replacement goes.
@@ -1095,6 +1135,11 @@ namespace BedrockLauncher.Handlers
                     applicationId);
 
                 LogGdk($"Launch helper: BedrockLauncher-dll {state} in {package.InstallLocation} (sha256 {handler.GdkLaunchHelper.SourceSha256})");
+
+                // DLL mod toggles: the exact package is installed and the
+                // game has not started yet, so sync winhttp.dll / mods to
+                // the launching installation's settings now.
+                ModLoaderIntegration.SyncForLaunch(request.InstallationDataPath, package.InstallLocation);
             }
 
             public void RecordInstall(GdkLaunchRequest request, InstalledPackageInfo package)

@@ -294,6 +294,8 @@ namespace BedrockLauncher
             get
             {
                 RemovalOptions options = new RemovalOptions();
+                // Keep app data (worlds/settings) when switching versions.
+                options |= RemovalOptions.PreserveApplicationData;
                 // Use default removal (current user only) instead of RemoveForAllUsers to avoid requiring admin privileges
                 // RemovalOptions.RemoveForAllUsers requires administrator privileges
                 return options;

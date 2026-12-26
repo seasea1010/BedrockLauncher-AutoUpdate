@@ -103,6 +103,7 @@
 		<PackageReference Include="Sentinel.NLogViewer" Version="4.0.0" />
 		<PackageReference Include="SymbolicLinkSupport" Version="1.2.0" />
 		<PackageReference Include="System.Data.DataSetExtensions" Version="4.5.0" />
+		<PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.16" />
 		<PackageReference Include="VirtualizingWrapPanel" Version="2.5.4" />
 	</ItemGroup>
 	<ItemGroup>

@@ -48,7 +48,7 @@
                                     <ColumnDefinition></ColumnDefinition>
                                     <ColumnDefinition Width="Auto"></ColumnDefinition>
                                 </Grid.ColumnDefinitions>
-                                <ComboBox Height="32" x:Name="InstallationVersionSelect" ItemsSource="{Binding Source={StaticResource Versions}, IsAsync=True}" SelectedValue="{Binding SelectedVersionUUID, Mode=TwoWay}" SelectedValuePath="UUID" HorizontalContentAlignment="Left" VerticalContentAlignment="Center" Style="{DynamicResource GenericComboBoxStyle}" Foreground="White" Padding="13,0,0,0" SelectedIndex="1" FontSize="14">
+                                <ComboBox Height="32" x:Name="InstallationVersionSelect" ItemsSource="{Binding Source={StaticResource Versions}, IsAsync=True}" SelectedValue="{Binding SelectedVersionUUID, Mode=TwoWay}" SelectedValuePath="UUID" HorizontalContentAlignment="Left" VerticalContentAlignment="Center" Style="{DynamicResource GenericComboBoxStyle}" Foreground="White" Padding="13,0,0,0" FontSize="14">
                                     <ComboBox.ItemTemplate>
                                         <DataTemplate DataType="{x:Type classes:MCVersion}">
                                             <TextBlock Style="{DynamicResource CommonTextblock}" Text="{Binding DisplayName}"></TextBlock>
@@ -58,9 +58,11 @@
                                 <Button Grid.Column="1" Content="•••" x:Name="MoreVersionsButton" Click="MoreVersionsButton_Click" HorizontalAlignment="Center" Margin="5" Style="{StaticResource TextBoxButton}"></Button>
                             </Grid>
                         </ContentControl>
-
-
-
+                        <TextBlock Margin="0,28,0,5" Text="{DynamicResource Mod_SectionTitle}" VerticalAlignment="Center" HorizontalAlignment="Left" Style="{DynamicResource HeaderTextblock}"/>
+                        <CheckBox x:Name="ModLoaderCheckBox" Click="ModLoaderCheckBox_Click" Foreground="White" Content="{DynamicResource Mod_ModLoaderToggle}" HorizontalAlignment="Left" Margin="0,0,0,6" VerticalAlignment="Top" FontFamily="/BedrockLauncher;component/Resources/fonts/#Noto Sans" FontSize="13"/>
+                        <CheckBox x:Name="ForceCloseOreUiCheckBox" Click="ForceCloseOreUiCheckBox_Click" Foreground="White" Content="{DynamicResource Mod_ForceCloseOreUiToggle}" HorizontalAlignment="Left" Margin="0,0,0,6" VerticalAlignment="Top" FontFamily="/BedrockLauncher;component/Resources/fonts/#Noto Sans" FontSize="13"/>
+                        <CheckBox x:Name="LeviLaminaCheckBox" Foreground="White" Content="{DynamicResource Mod_LeviLaminaToggle}" HorizontalAlignment="Left" Margin="0,0,0,6" VerticalAlignment="Top" FontFamily="/BedrockLauncher;component/Resources/fonts/#Noto Sans" FontSize="13"/>
+                        <TextBlock Text="{DynamicResource Mod_Description}" Foreground="#FFB8B8B8" FontFamily="/BedrockLauncher;component/Resources/fonts/#Noto Sans" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"/>
                     </StackPanel>
                 </StackPanel>
 

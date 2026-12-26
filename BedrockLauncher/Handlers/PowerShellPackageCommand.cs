@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -22,6 +22,11 @@ namespace BedrockLauncher.Handlers
         /// <summary>Runs the command and returns its standard output. Throws when PowerShell exits with an error.</summary>
         internal static async Task<string> RunForOutputAsync(string command, string operationName)
         {
+            // Non-terminating cmdlet errors otherwise exit with code 0 and
+            // look like success.
+            if (!command.Contains("$ErrorActionPreference"))
+                command = "$ErrorActionPreference='Stop'; " + command;
+
             string powershellPath = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.System),
                 @"WindowsPowerShell\v1.0\powershell.exe");
@@ -52,7 +57,16 @@ namespace BedrockLauncher.Handlers
 
             Task<string> outputTask = process.StandardOutput.ReadToEndAsync();
             Task<string> errorTask = process.StandardError.ReadToEndAsync();
-            await process.WaitForExitAsync();
+            using var timeout = new System.Threading.CancellationTokenSource(TimeSpan.FromMinutes(5));
+            try
+            {
+                await process.WaitForExitAsync(timeout.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                try { process.Kill(entireProcessTree: true); } catch { }
+                throw new TimeoutException($"{operationName} did not finish within 5 minutes.");
+            }
 
             string output = await outputTask;
             string error = await errorTask;

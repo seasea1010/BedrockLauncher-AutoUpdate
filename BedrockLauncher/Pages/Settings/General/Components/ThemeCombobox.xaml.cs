@@ -18,10 +18,23 @@ namespace BedrockLauncher.Pages.Settings.General.Components
             InitializeComponent();
         }
 
-        private void ThemeCombobox_DropDownClosed(object sender, EventArgs e)
+        private bool _initializing;
+
+        private void ThemeCombobox_DropDownClosed(object sender, EventArgs e) => SaveSelection();
+
+        // Keyboard selection never opens/closes the dropdown, so also save on
+        // selection change; otherwise the choice silently reverts.
+        protected override void OnSelectionChanged(SelectionChangedEventArgs e)
+        {
+            base.OnSelectionChanged(e);
+            if (!_initializing) SaveSelection();
+        }
+
+        private void SaveSelection()
         {
             var item = this.SelectedItem as ComboBoxItem;
-            if (item == null) return;
+            if (item?.Tag == null) return;
+            if (Properties.LauncherSettings.Default.CurrentTheme == item.Tag.ToString()) return;
             Properties.LauncherSettings.Default.CurrentTheme = item.Tag.ToString();
             Properties.LauncherSettings.Default.Save();
         }
@@ -37,7 +50,7 @@ namespace BedrockLauncher.Pages.Settings.General.Components
                 DirectoryInfo directoryInfo = Directory.CreateDirectory(MainDataModel.Default.FilePaths.ThemesFolder);
                 foreach (var file in directoryInfo.GetFiles())
                 {
-                    if (file.Extension == ".png" || file.Extension == ".jpg" || file.Extension == ".jpeg")
+                    if (file.Extension.Equals(".png", StringComparison.OrdinalIgnoreCase) || file.Extension.Equals(".jpg", StringComparison.OrdinalIgnoreCase) || file.Extension.Equals(".jpeg", StringComparison.OrdinalIgnoreCase))
                     {
                         AddItem(file.Name, Brushes.LightYellow, true);
                     }
@@ -69,12 +82,14 @@ namespace BedrockLauncher.Pages.Settings.General.Components
 
         private void ThemeCombobox_Initialized(object sender, EventArgs e)
         {
+            _initializing = true;
+            try
+            {
+            this.Items.Clear();
             GenerateItems();
 
             var items = this.Items.Cast<ComboBoxItem>().Select(x => x).ToList();
 
-            var item = this.SelectedItem as ComboBoxItem;
-            if (item == null) return;
             string currentTheme = Properties.LauncherSettings.Default.CurrentTheme;
 
 
@@ -86,6 +101,8 @@ namespace BedrockLauncher.Pages.Settings.General.Components
             {
                 this.SelectedItem = items.Where(x => x.Tag.ToString() == "LatestUpdate").FirstOrDefault();
             }
+            }
+            finally { _initializing = false; }
         }
     }
 }

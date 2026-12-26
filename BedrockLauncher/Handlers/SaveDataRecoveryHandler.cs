@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -32,11 +32,23 @@ namespace BedrockLauncher.Handlers
             public PackageType PackageType { get; set; }
         }
 
-        public static async Task BackupAsync(VersionType type)
+        public static async Task BackupAsync(VersionType type, bool quietIfNothing = false)
         {
-            List<Source> sources = FindSources(type);
+            List<Source> sources;
+            try
+            {
+                sources = FindSources(type);
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine($"Save data backup source scan failed: {ex}");
+                if (!quietIfNothing)
+                    await MainDataModel.BackwardsCommunicationHost.exceptionmsg(ex);
+                return;
+            }
             if (sources.Count == 0)
             {
+                if (quietIfNothing) return;
                 await ErrorScreenShow.exceptionmsg(
                     "Nothing to back up", //TODO: Localize String
                     new Exception("No Minecraft save data was found outside the launcher installations."));

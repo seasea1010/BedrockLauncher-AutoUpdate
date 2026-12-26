@@ -5,6 +5,6 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:BedrockLauncher.Pages.Preview"
         mc:Ignorable="d"
-        Title="Please Wait..." Height="75" Width="400" ResizeMode="NoResize">
+        Title="{DynamicResource WaitingScreen_Title}" Height="75" Width="400" ResizeMode="NoResize">
     <ProgressBar IsIndeterminate="True"/>
 </Window>

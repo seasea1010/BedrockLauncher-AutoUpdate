@@ -30,10 +30,22 @@ namespace BedrockLauncher.Pages.Settings.General
         }
 
         private async void BackupButton_Click(object sender, RoutedEventArgs e) =>
-            await Handlers.SaveDataRecoveryHandler.BackupAsync(UpdateProcessor.Enums.VersionType.Release);
+            await RunBackup(BackupButton, UpdateProcessor.Enums.VersionType.Release);
 
         private async void BackupPreviewButton_Click(object sender, RoutedEventArgs e) =>
-            await Handlers.SaveDataRecoveryHandler.BackupAsync(UpdateProcessor.Enums.VersionType.Preview);
+            await RunBackup(BackupPreviewButton, UpdateProcessor.Enums.VersionType.Preview);
+
+        private async Task RunBackup(Button button, UpdateProcessor.Enums.VersionType type)
+        {
+            button.IsEnabled = false;
+            try
+            {
+                await UiFeedback.RunGuarded(
+                    () => Handlers.SaveDataRecoveryHandler.BackupAsync(type),
+                    "セーブデータのバックアップ", "Backing up save data");
+            }
+            finally { button.IsEnabled = true; }
+        }
 
         private void Page_Loaded(object sender, RoutedEventArgs e)
         {
@@ -43,6 +55,85 @@ namespace BedrockLauncher.Pages.Settings.General
             portableModeCheckBox.IsChecked = TEMP_PortableModeState;
 
             UpdateDirectoryPathTextbox();
+            RefreshExtraFeatures();
+        }
+
+        // Extra features (servers / version notify / play time); strings are
+        // code-side ja/en via ExtraL10n, no language files involved.
+        private void RefreshExtraFeatures()
+        {
+            try
+            {
+                ExtraFeaturesHeader.Text = Handlers.ExtraL10n.T("便利機能", "Extra features");
+                ServersButton.Content = Handlers.ExtraL10n.T("サーバー一覧を開く", "Open server list");
+                VersionNotifyCheckBox.Content = Handlers.ExtraL10n.T(
+                    "新しいマイクラの正式版が出たら通知する",
+                    "Notify when a new Minecraft release is available");
+                VersionNotifyCheckBox.IsChecked = Handlers.VersionWatch.Enabled;
+                PlayTimeHeader.Text = Handlers.ExtraL10n.T("プレイ時間", "Play time");
+
+                PlayTimePanel.Children.Clear();
+                var entries = Handlers.PlayTimeTracker.LoadAll();
+                if (entries.Count == 0)
+                {
+                    PlayTimePanel.Children.Add(new TextBlock
+                    {
+                        Text = Handlers.ExtraL10n.T(
+                            "まだ記録がないよ。ランチャーを開いたままプレイすると記録されるよ。",
+                            "No records yet. Play with the launcher kept open to record time."),
+                        Foreground = System.Windows.Media.Brushes.Gray,
+                        FontSize = 13,
+                        TextWrapping = TextWrapping.Wrap
+                    });
+                }
+                foreach (var entry in entries)
+                {
+                    string last = entry.LastPlayed.HasValue
+                        ? entry.LastPlayed.Value.ToString("yyyy/MM/dd HH:mm")
+                        : "-";
+                    PlayTimePanel.Children.Add(new TextBlock
+                    {
+                        Text = $"{entry.DisplayName}　{Handlers.PlayTimeTracker.FormatDuration(entry.TotalSeconds)}" +
+                               Handlers.ExtraL10n.T($"（{entry.Sessions}回起動・最終プレイ: {last}）",
+                                                    $" ({entry.Sessions} sessions, last played: {last})"),
+                        Foreground = System.Windows.Media.Brushes.WhiteSmoke,
+                        FontSize = 13,
+                        Margin = new Thickness(0, 0, 0, 4),
+                        TextWrapping = TextWrapping.Wrap
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine("GeneralSettings extra features failed: " + ex);
+                PlayTimePanel.Children.Clear();
+                PlayTimePanel.Children.Add(new TextBlock
+                {
+                    Text = Handlers.ExtraL10n.T("プレイ時間を読み込めなかった: ", "Could not load play time: ") + ex.Message,
+                    Foreground = System.Windows.Media.Brushes.OrangeRed,
+                    FontSize = 13,
+                    TextWrapping = TextWrapping.Wrap
+                });
+            }
+        }
+
+        private void ServersButton_Click(object sender, RoutedEventArgs e) =>
+            ViewModels.MainViewModel.Default.SetOverlayFrame(new ServersPage());
+
+        private void VersionNotifyCheckBox_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Handlers.VersionWatch.Enabled = VersionNotifyCheckBox.IsChecked == true;
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine("Version notify toggle failed: " + ex);
+                MessageBox.Show(
+                    Handlers.ExtraL10n.T("設定を保存できなかった: ", "Could not save the setting: ") + ex.Message,
+                    "BedrockLauncher", MessageBoxButton.OK, MessageBoxImage.Warning);
+                RefreshExtraFeatures();
+            }
         }
 
         private void Checkbox_Click(object sender, RoutedEventArgs e) => Properties.LauncherSettings.Default.Save();
@@ -67,7 +158,7 @@ namespace BedrockLauncher.Pages.Settings.General
 
         private void UpdateDirectoryPathTextbox()
         {
-            if (Properties.LauncherSettings.Default.PortableMode)
+            if (TEMP_PortableModeState)
             {
                 StorageDirectoryTextBox.IsEnabled = false;
                 StorageDirectoryTextBox.Text = "%PORTABLE%";
@@ -117,14 +208,43 @@ namespace BedrockLauncher.Pages.Settings.General
 
         private void RestartButton_Click(object sender, RoutedEventArgs e)
         {
+            string oldLocation = MainDataModel.Default.FilePaths.CurrentLocation;
+            bool locationChanges =
+                Properties.LauncherSettings.Default.PortableMode != TEMP_PortableModeState ||
+                (!TEMP_PortableModeState &&
+                 !string.Equals(Properties.LauncherSettings.Default.FixedDirectory ?? string.Empty,
+                                TEMP_FixedDirectoryState ?? string.Empty, StringComparison.OrdinalIgnoreCase));
+            if (locationChanges)
+            {
+                // Data is not moved automatically; say where it stays.
+                var answer = System.Windows.MessageBox.Show(
+                    string.Format(
+                        BedrockLauncher.Localization.Language.LanguageManager.GetResource("GeneralSettingsScreen_PathChangeNotice_Text") as string
+                            ?? "Existing profiles and save data stay in the old folder:\n{0}\n\nContinue?",
+                        oldLocation),
+                    BedrockLauncher.Localization.Language.LanguageManager.GetResource("GeneralSettingsScreen_PathChangeNotice_Title") as string
+                        ?? "Storage location",
+                    System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning);
+                if (answer != System.Windows.MessageBoxResult.Yes) return;
+            }
+
+            if (!locationChanges)
+            {
+                var answer = System.Windows.MessageBox.Show(
+                    UiFeedback.T("保存場所は変わってないよ。それでも再起動する？",
+                                 "The storage location has not changed. Restart anyway?"),
+                    "BedrockLauncher",
+                    System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Question);
+                if (answer != System.Windows.MessageBoxResult.Yes) return;
+            }
+
             Properties.LauncherSettings.Default.PortableMode = TEMP_PortableModeState;
             Properties.LauncherSettings.Default.FixedDirectory = TEMP_FixedDirectoryState;
             Properties.LauncherSettings.Default.Save();
 
-            string path = Path.Combine(AppContext.BaseDirectory, "BedrockLauncher.exe");
-            StartProcess(path);
-            Trace.WriteLine(path);
-            void StartProcess(string path)
+            string path = Environment.ProcessPath
+                          ?? Path.Combine(AppContext.BaseDirectory, "BedrockLauncher.exe");
+            try
             {
                 var startInfo = new ProcessStartInfo(path)
                 {
@@ -132,8 +252,16 @@ namespace BedrockLauncher.Pages.Settings.General
                     Verb = "open"
                 };
                 Process.Start(startInfo);
-                Application.Current.Shutdown();
             }
+            catch (Exception ex)
+            {
+                // Do not shut down if the new instance could not start:
+                // the user would be left with no launcher at all.
+                UiFeedback.Warn("再起動できなかったよ（設定は保存済み）: " + ex.Message,
+                    "Could not restart (settings were saved): " + ex.Message);
+                return;
+            }
+            Application.Current.Shutdown();
         }
     }
 }

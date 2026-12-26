@@ -12,10 +12,9 @@ namespace BedrockLauncher.Pages.Welcome
         public WelcomePageFive()
         {
             InitializeComponent();
-            BackButton.IsEnabled = false;
         }
 
-        private void BackButton_Click(object sender, RoutedEventArgs e) => pageSwitcher.MoveToPage(2);
+        private void BackButton_Click(object sender, RoutedEventArgs e) => pageSwitcher.MoveToPage(3);
 
         private void NextButton_Click(object sender, RoutedEventArgs e) => pageSwitcher.MoveToPage(6, BackupCheckbox.IsChecked.Value);
     }

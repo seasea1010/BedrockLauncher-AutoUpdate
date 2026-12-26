@@ -1,10 +1,6 @@
-﻿using BedrockLauncher.Pages.Play.Home;
-using BedrockLauncher.Pages.Play.Home.Components;
-using BedrockLauncher.ViewModels;
+﻿using BedrockLauncher.ViewModels;
 using System;
 using System.ComponentModel;
-using System.Diagnostics;
-using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -12,47 +8,74 @@ using System.Windows.Controls;
 namespace BedrockLauncher.Pages.Settings.General.Components
 {
     /// <summary>
-    /// Interaction logic for LanguageCombobox.xaml
+    /// Language picker shared by the Welcome, Waiting and General Settings
+    /// screens. Every instance lists the same languages (including ja-JP)
+    /// plus an Auto entry that follows the OS display language.
     /// </summary>
     public partial class LanguageCombobox : ComboBox
     {
+        private bool _suppressSelectionChanged;
+
         public LanguageCombobox()
         {
             InitializeComponent();
+            SelectionChanged += LanguageCombobox_SelectionChanged;
         }
 
-        private void LanguageCombobox_DropDownClosed(object sender, EventArgs e)
+        private void LanguageCombobox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            if (_suppressSelectionChanged) return;
             var item = this.SelectedItem as BedrockLauncher.Localization.Language.LanguageDefinition;
             if (item == null) return;
+
+            string saved = BedrockLauncher.Localization.Language.LanguageManager.SavedLanguage;
+            bool savedIsAuto = string.IsNullOrWhiteSpace(saved) || saved == "none" ||
+                               saved == BedrockLauncher.Localization.Language.LanguageManager.AutoLocale;
+            if (savedIsAuto && item.Locale == BedrockLauncher.Localization.Language.LanguageManager.AutoLocale) return;
+            if (!savedIsAuto && string.Equals(saved, item.Locale, StringComparison.OrdinalIgnoreCase)) return;
+
             BedrockLauncher.Localization.Language.LanguageManager.SetLanguage(item.Locale);
             MainDataModel.Default.ProgressBarState.PlayButtonLanguageChanged = !MainDataModel.Default.ProgressBarState.PlayButtonLanguageChanged;
             Program.OnApplicationRefresh();
         }
 
-
         private void ReloadLang()
         {
             var items = BedrockLauncher.Localization.Language.LanguageManager.GetResourceDictonaries();
-            this.ItemsSource = items;
-            string language = BedrockLauncher.Localization.Properties.Settings.Default.Language;
-            if (string.IsNullOrWhiteSpace(language) || language == "none" || language == "default")
-                language = "en-US";
 
-            // Set chosen language in language combobox
-            if (items.Exists(x => x.Locale.ToString() == language))
-            {
-                this.SelectedItem = items.Where(x => x.Locale.ToString() == language).FirstOrDefault();
-            }
-            else
-            {
-                this.SelectedItem = items.Where(x => x.Locale.ToString() == "en-US").FirstOrDefault();
-            }
+            var auto = new BedrockLauncher.Localization.Language.LanguageDefinition(
+                BedrockLauncher.Localization.Language.LanguageManager.AutoLocale, string.Empty, false);
+            var autoName = BedrockLauncher.Localization.Language.LanguageManager.GetResource("Language_Auto") as string;
+            auto.Name = string.IsNullOrEmpty(autoName) || autoName == "Language_Auto"
+                ? "Auto (match OS)"
+                : autoName;
+            items.Insert(0, auto);
 
-            if (this.SelectedItem is BedrockLauncher.Localization.Language.LanguageDefinition selected &&
-                BedrockLauncher.Localization.Properties.Settings.Default.Language != selected.Locale)
+            string saved = BedrockLauncher.Localization.Language.LanguageManager.SavedLanguage;
+            bool savedIsAuto = string.IsNullOrWhiteSpace(saved) || saved == "none" ||
+                               saved == BedrockLauncher.Localization.Language.LanguageManager.AutoLocale;
+
+            _suppressSelectionChanged = true;
+            try
             {
-                BedrockLauncher.Localization.Language.LanguageManager.SetLanguage(selected.Locale);
+                this.ItemsSource = items;
+                if (savedIsAuto)
+                {
+                    this.SelectedItem = auto;
+                }
+                else
+                {
+                    // Unknown saved locale: show English as the fallback
+                    // display, but do not overwrite the saved choice.
+                    this.SelectedItem =
+                        items.FirstOrDefault(x => string.Equals(x.Locale, saved, StringComparison.OrdinalIgnoreCase)) ??
+                        items.FirstOrDefault(x => x.Locale == "en-US") ??
+                        auto;
+                }
+            }
+            finally
+            {
+                _suppressSelectionChanged = false;
             }
         }
 

@@ -1,4 +1,4 @@
-using BedrockLauncher.UpdateProcessor.Classes;
+﻿using BedrockLauncher.UpdateProcessor.Classes;
 using BedrockLauncher.UpdateProcessor.Enums;
 using BedrockLauncher.UpdateProcessor.Extensions;
 using BedrockLauncher.UpdateProcessor.Interfaces;
@@ -63,7 +63,11 @@ namespace BedrockLauncher.UpdateProcessor.Databases
             if (!string.IsNullOrWhiteSpace(directory))
                 Directory.CreateDirectory(directory);
 
-            File.WriteAllText(filePath, json);
+            // Atomic write: a crash mid-save must not corrupt the database.
+            string tempPath = filePath + ".tmp-" + Guid.NewGuid().ToString("N");
+            File.WriteAllText(tempPath, json);
+            if (File.Exists(filePath)) File.Replace(tempPath, filePath, null);
+            else File.Move(tempPath, filePath);
         }
 
         public void ParseJson(

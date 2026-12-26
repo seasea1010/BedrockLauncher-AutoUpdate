@@ -56,11 +56,17 @@ namespace BedrockLauncher.Pages.Preview.Profile
         }
         public void ConfirmProfile()
         {
-            if (ViewModel.ProfileName.Length >= 1)
+            if (string.IsNullOrWhiteSpace(ViewModel.ProfileName))
             {
-                if (isEditMode) UpdateProfile();
-                else CreateProfile();
+                CreateProfileText.Text = UiFeedback.T(
+                    "プロフィール名を入力してね。",
+                    "Enter a profile name first.");
+                CreateProfileText.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Colors.Red);
+                return;
             }
+            ViewModel.ProfileName = ViewModel.ProfileName.Trim();
+            if (isEditMode) UpdateProfile();
+            else CreateProfile();
         }
 
         public void UpdateProfile()
@@ -95,15 +101,16 @@ namespace BedrockLauncher.Pages.Preview.Profile
 
         private void EvaluateDirectory()
         {
-            if (string.IsNullOrEmpty(ViewModel.ProfileDirectory) || ViewModel.ProfileName.StartsWith(ViewModel.ProfileDirectory)) 
-                ViewModel.ProfileDirectory = ViewModel.ProfileName;
+            string name = ViewModel.ProfileName ?? string.Empty;
+            if (string.IsNullOrEmpty(ViewModel.ProfileDirectory) || name.StartsWith(ViewModel.ProfileDirectory))
+                ViewModel.ProfileDirectory = name;
         }
 
         private void Button_Click(object sender, RoutedEventArgs e)
         {
             System.Windows.Forms.OpenFileDialog ofd = new System.Windows.Forms.OpenFileDialog()
             {
-                Filter = "PNG Files (*.png)|*.png"
+                Filter = "Image Files (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg|PNG Files (*.png)|*.png|JPEG Files (*.jpg;*.jpeg)|*.jpg;*.jpeg"
             };
 
             if (ofd.ShowDialog() == System.Windows.Forms.DialogResult.OK)

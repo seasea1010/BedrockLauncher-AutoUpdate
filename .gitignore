@@ -367,3 +367,9 @@ MigrationBackup/
 
 solution_binaries/Publisher/
 /modules/BedrockLauncher.TokenBroker/NDH6SA~M
+
+# Fork build outputs (never commit; payload.zip is ~98 MB)
+dist/
+modules/BedrockLauncher.Installer/payload.zip
+*.z01
+*.z02

@@ -4,8 +4,10 @@
     <Style x:Key="BigGreenButton" TargetType="{x:Type Button}">
         <Setter Property="FocusVisualStyle" Value="{DynamicResource BlankFocusVisual}"/>
         <Setter Property="FontSize" Value="26"/>
-        <Setter Property="UseLayoutRounding" Value="False" />
+        <Setter Property="UseLayoutRounding" Value="True" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
+        <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
         <Setter Property="Background" Value="{DynamicResource Button.Static.Background}"/>
         <Setter Property="BorderBrush" Value="{x:Null}"/>
         <Setter Property="Foreground" Value="{DynamicResource PrimaryText.Foreground}"/>
@@ -40,15 +42,12 @@
                         </MultiTrigger>
                         <Trigger Property="IsKeyboardFocused" Value="true">
                             <Setter Property="Cursor" Value="Hand"/>
-                            <Setter Property="FontSize" Value="27"/>
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="true">
                             <Setter Property="Cursor" Value="Hand"/>
-                            <Setter Property="FontSize" Value="27"/>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="true">
                             <Setter Property="Cursor" Value="Hand"/>
-                            <Setter Property="FontSize" Value="27"/>
                             <Setter Property="Background" TargetName="border" Value="{DynamicResource PlayButton.Pressed.Background}"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="false">
@@ -58,11 +57,6 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
-        <Setter Property="Effect">
-            <Setter.Value>
-                <DropShadowEffect BlurRadius="0" Direction="270" Opacity="0.2" ShadowDepth="4"/>
-            </Setter.Value>
-        </Setter>
     </Style>
 
     <Style x:Key="BigGreenButton_Text" TargetType="{x:Type TextBlock}">
@@ -70,13 +64,9 @@
         <Setter Property="SnapsToDevicePixels" Value="True"/>
         <Setter Property="Margin" Value="0,-4,0,0"/>
         <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
+        <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
         <Setter Property="FontFamily" Value="/BedrockLauncher;component/Resources/fonts/#Minecraft Ten"/>
         <Setter Property="TextTrimming" Value="WordEllipsis"/>
         <Setter Property="TextAlignment" Value="Center"/>
-        <Setter Property="Effect">
-            <Setter.Value>
-                <DropShadowEffect BlurRadius="0" Direction="270" ShadowDepth="2" RenderingBias="Quality" Opacity="0.43"/>
-            </Setter.Value>
-        </Setter>
     </Style>
 </ResourceDictionary>

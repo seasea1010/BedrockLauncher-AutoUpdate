@@ -78,6 +78,14 @@
                         <MenuItem Header="{DynamicResource GeneralText_Install}" IsEnabled="{Binding Source={x:Static viewModels:MainDataModel.Default}, Path=ProgressBarState.AllowEditing, Mode=OneWay}" Name="InstallInstallationButton" Click="InstallInstallationButton_Click"></MenuItem>
                         <MenuItem Header="{DynamicResource GeneralText_Backup}" IsEnabled="{Binding Source={x:Static viewModels:MainDataModel.Default}, Path=ProgressBarState.AllowEditing, Mode=OneWay}" Name="BackupInstallationButton" Click="BackupInstallationButton_Click"></MenuItem>
                         <MenuItem Header="{DynamicResource GeneralText_Restore}" IsEnabled="{Binding Source={x:Static viewModels:MainDataModel.Default}, Path=ProgressBarState.AllowEditing, Mode=OneWay}" Name="RestoreInstallationButton" Click="RestoreInstallationButton_Click"></MenuItem>
+                        <Separator></Separator>
+                        <Separator></Separator>
+                        <MenuItem Header="{DynamicResource Feature2_Menu_Worlds}" Name="WorldsButton" Click="WorldsButton_Click"></MenuItem>
+                        <MenuItem Header="{DynamicResource Feature2_Menu_Screenshots}" Name="ScreenshotsButton" Click="ScreenshotsButton_Click"></MenuItem>
+                        <MenuItem Header="{DynamicResource Feature2_Menu_Packs}" Name="PacksButton" Click="PacksButton_Click"></MenuItem>
+                        <Separator></Separator>
+                        <MenuItem Header="{DynamicResource Feature_OpenDataFolder}" Name="OpenDataFolderButton" Click="OpenDataFolderButton_Click"></MenuItem>
+                        <MenuItem Header="{DynamicResource Feature_CreateDesktopShortcut}" Name="CreateDesktopShortcutButton" Click="CreateDesktopShortcutButton_Click"></MenuItem>
                     </ContextMenu>
                 </Button.ContextMenu>
             </Button>

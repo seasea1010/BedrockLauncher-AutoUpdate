@@ -241,15 +241,23 @@ namespace BedrockLauncher.UpdateProcessor.Handlers
                 node.Add(Xml.CreateElement(NAMESPACE_WU_SERVICE + "int", i.ToString()));
             }
         }
-        private async Task<string> doHttpRequest(string url, string data) 
-        {
-            string ret = string.Empty;
+        private static readonly HttpClient SharedClient = CreateClient();
 
-            HttpClient client = new HttpClient();
-            client.DefaultRequestHeaders.TryAddWithoutValidation("Content-Length", data.Length.ToString());
+        private static HttpClient CreateClient()
+        {
+            var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
             client.DefaultRequestHeaders.UserAgent.TryParseAdd("Windows-Update-Agent/10.0.10011.16384 Client-Protocol/1.81");
-            var response = await client.PostAsync(url, new StringContent(data, Encoding.UTF8, "application/soap+xml"));
-            using (var streamReader = new StreamReader(response.Content.ReadAsStream())) ret = streamReader.ReadToEnd();
+            return client;
+        }
+
+        private async Task<string> doHttpRequest(string url, string data)
+        {
+            using var content = new StringContent(data, Encoding.UTF8, "application/soap+xml");
+            using var response = await SharedClient.PostAsync(url, content);
+            string ret = await response.Content.ReadAsStringAsync();
+            if (!response.IsSuccessStatusCode)
+                throw new HttpRequestException(
+                    $"Store request failed with HTTP {(int)response.StatusCode} {response.ReasonPhrase}.");
             return ret;
         }
         private void maybeThrowSOAPFault(XDocument doc)
@@ -374,11 +382,16 @@ namespace BedrockLauncher.UpdateProcessor.Handlers
         public async Task<string> getDownloadLink(string updateIdentity, int revisionNumber, VersionType versionType)
         {
             var result = await getDownloadLinks(updateIdentity, revisionNumber, versionType);
+            string httpFallback = null;
             foreach (var s in result.files)
             {
-                if (s.url.StartsWith("http://tlu.dl.delivery.mp.microsoft.com/")) return s.url;
+                if (string.IsNullOrEmpty(s.url)) continue;
+                if (s.url.StartsWith("https://tlu.dl.delivery.mp.microsoft.com/", StringComparison.OrdinalIgnoreCase))
+                    return s.url;
+                if (s.url.StartsWith("http://tlu.dl.delivery.mp.microsoft.com/", StringComparison.OrdinalIgnoreCase))
+                    httpFallback = httpFallback ?? s.url;
             }
-            return null;
+            return httpFallback;
         }
     }
 }

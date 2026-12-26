@@ -1,0 +1,123 @@
+name: Build
+
+on:
+  push:
+    branches:
+      - main
+      - lite
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Apply localization changes
+        shell: bash
+        run: |
+          if [ -f localization.patch ]; then
+            git -C modules/BedrockLauncher.Localization apply ../../localization.patch || git -C modules/BedrockLauncher.Localization apply --check ../../localization.patch
+          fi
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish launcher and updater
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+          New-Item -ItemType Directory -Force dist/BedrockLauncher/autoupdate | Out-Null
+          dotnet publish BedrockLauncher/BedrockLauncher.csproj `
+            -c Release -r win-x64 --self-contained false `
+            -p:Platform=x64 -p:EnableWindowsTargeting=true `
+            -p:UseSharedCompilation=false --disable-build-servers `
+            -o dist/BedrockLauncher --nologo
+          if ($LASTEXITCODE -ne 0) { throw "launcher publish failed" }
+          dotnet publish modules/BedrockLauncher.AutoUpdater/BedrockLauncher.AutoUpdater.csproj `
+            -c Release -r win-x64 --self-contained false `
+            -p:EnableWindowsTargeting=true `
+            -p:UseSharedCompilation=false --disable-build-servers `
+            -o dist/BedrockLauncher/autoupdate --nologo
+          if ($LASTEXITCODE -ne 0) { throw "updater publish failed" }
+          Get-ChildItem dist/BedrockLauncher -Recurse -Filter *.pdb | Remove-Item -Force
+
+      - name: Read version and zip portable build
+        id: version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $content = Get-Content BedrockLauncher/Properties/AssemblyInfo.cs -Raw
+          if ($content -notmatch 'AssemblyVersion\("([^"]+)"\)') { throw "AssemblyVersion not found" }
+          $version = $Matches[1]
+          "version=$version" >> $env:GITHUB_OUTPUT
+          $zip = "dist/BedrockLauncher-$version-autoupdate.zip"
+          Compress-Archive -Path dist/BedrockLauncher -DestinationPath $zip -CompressionLevel Optimal
+          "zip=$zip" >> $env:GITHUB_OUTPUT
+          Write-Host "Version: $version"
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = '${{ steps.version.outputs.version }}'
+          # payload.zip = contents of dist/BedrockLauncher (not the folder itself)
+          $payload = 'modules/BedrockLauncher.Installer/payload.zip'
+          if (Test-Path $payload) { Remove-Item $payload -Force }
+          Compress-Archive -Path dist/BedrockLauncher/* -DestinationPath $payload -CompressionLevel Optimal
+          $hash = (Get-FileHash $payload -Algorithm SHA256).Hash.ToLower()
+          $infoPath = 'modules/BedrockLauncher.Installer/PayloadInfo.cs'
+          $info = Get-Content $infoPath -Raw
+          $info = $info -replace 'PayloadVersion = "[^"]*"', "PayloadVersion = `"$version`""
+          $info = $info -replace 'PayloadSha256 = "[^"]*"', "PayloadSha256 = `"$hash`""
+          Set-Content $infoPath $info -NoNewline
+          dotnet publish modules/BedrockLauncher.Installer/BedrockLauncher.Installer.csproj `
+            -c Release -r win-x64 --self-contained false `
+            -p:EnableWindowsTargeting=true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -o dist/installer --nologo
+          if ($LASTEXITCODE -ne 0) { throw "installer publish failed" }
+          Copy-Item dist/installer/BedrockLauncherSetup.exe "dist/BedrockLauncherSetup-$version.exe"
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: BedrockLauncher-${{ steps.version.outputs.version }}
+          path: |
+            ${{ steps.version.outputs.zip }}
+            dist/BedrockLauncherSetup-${{ steps.version.outputs.version }}.exe
+
+      - name: Create draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = '${{ steps.version.outputs.version }}'
+          $tag = "v$version"
+          $zip = '${{ steps.version.outputs.zip }}'
+          $setup = "dist/BedrockLauncherSetup-$version.exe"
+          # Replace an existing draft for the same tag (re-runs on the same day).
+          $existing = gh release view $tag --json isDraft --jq .isDraft 2>$null
+          if ($LASTEXITCODE -eq 0 -and $existing -eq 'true') {
+            gh release delete $tag --yes --cleanup-tag
+          }
+          gh release create $tag $zip $setup `
+            --draft `
+            --title "BedrockLauncher $version" `
+            --notes "自動ビルド $version（ポータブルzip＋インストーラー）。ドラフトのため公開されていません。"
+          if ($LASTEXITCODE -ne 0) { throw "draft release failed" }

@@ -60,11 +60,8 @@ namespace BedrockLauncher.Pages.News.Launcher
         }
 
 
-        private void CheckForUpdatesButton_Click(object sender, RoutedEventArgs e) => Task.Run(async () =>
-        {
-            var result = await ViewModels.MainDataModel.Updater.CheckForUpdatesAsync();
-            if (result) ViewModels.MainViewModel.Default.UpdateButton.ShowUpdateButton();
-        });
+        private async void CheckForUpdatesButton_Click(object sender, RoutedEventArgs e)
+            => await ViewModels.MainDataModel.Updater.CheckManuallyAsync();
 
         private void ForceUpdateButton_Click(object sender, RoutedEventArgs e) => ViewModels.MainDataModel.Updater.UpdateButton_Click(sender, e);
 

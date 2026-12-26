@@ -8,7 +8,7 @@
              x:Name="FeedItemEntry"
              d:DataContext="{d:DesignInstance Type=classes:PatchNotes_Game_Item}"
              mc:Ignorable="d" 
-             Focusable="False" Padding="0" Margin="0" Click="FeedItemButton_Click" Style="{DynamicResource EmptyButton}" BorderThickness="0" Background="Transparent">
+             Padding="0" Margin="0" Click="FeedItemButton_Click" Style="{DynamicResource EmptyButton}" BorderThickness="0" Background="Transparent">
     <Grid Background="Transparent" Width="240" Height="315">
         <Grid.RowDefinitions>
             <RowDefinition Height="240"></RowDefinition>

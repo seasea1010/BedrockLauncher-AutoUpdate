@@ -27,6 +27,7 @@ namespace BedrockLauncher.Handlers
         private const string CLOSE_ON_LAUNCH_ARG = "--closeOnLaunch";
         private const string PRESIST_ON_LAUNCH_ARG = "--keepOpenOnLaunch";
         private const string CONSOLE_ARGS = "--console";
+        private const string CRASH_REPORT_ARG = "--crash-report";
 
         private const string WRONG_ARGUMENT_MESSAGE = "Wrong argument, try --help, argument given:";
 
@@ -46,47 +47,48 @@ namespace BedrockLauncher.Handlers
         private static bool KeepOpenOnLaunch { get; set; } = false;
         private static bool LaunchEditor { get; set; } = false;
 
+        private static readonly string[] KnownArgs =
+        {
+            CONSOLE_ARGS, HELP_ARG, NO_WINDOW_ARG, EDITOR_ARG,
+            LAUNCH_INSTALLATION_ARG, CLOSE_ON_LAUNCH_ARG, PRESIST_ON_LAUNCH_ARG,
+            CRASH_REPORT_ARG
+        };
+
         private static void PraseEarlyArgs(string[] args)
         {
             if (args == null) return;
-
-            bool KillApp = false;
-            bool EndPrase = false;
 
             for (int i = 0; i < args.Length; i++)
             {
                 string argument = args[i];
                 switch (argument)
                 {
-
                     case CONSOLE_ARGS:
                         Program.cli.Show();
-                        App.Current.MainWindow = null;
                         break;
-                    case NO_WINDOW_ARG:
-                    case CLOSE_ON_LAUNCH_ARG:
-                    case PRESIST_ON_LAUNCH_ARG:
-                    case LAUNCH_INSTALLATION_ARG:
                     case HELP_ARG:
+                        Program.cli.Show();
+                        ShowHelp();
+                        Application.Current?.Shutdown();
+                        return;
+                    case LAUNCH_INSTALLATION_ARG:
+                        i += 2; // profile and installation names follow
+                        break;
+                    case CRASH_REPORT_ARG:
+                        i += 1; // report file path follows
+                        break;
                     default:
+                        if (KnownArgs.Contains(argument)) break;
+                        // Unknown arguments warn but never kill the launcher.
                         InvalidMessage(argument);
-                        KillApp = true;
-                        goto EscapeLoop;
+                        break;
                 }
             }
-
-        EscapeLoop:
-
-            if (EndPrase) return;
-            else if (KillApp) Application.Current.MainWindow.Close();
         }
 
         private static void PraseArgs(string[] args)
         {
             if (args == null) return;
-
-            bool KillApp = false;
-            bool EndPrase = false;
 
             for (int i = 0; i < args.Length; i++)
             {
@@ -105,51 +107,54 @@ namespace BedrockLauncher.Handlers
                     case EDITOR_ARG:
                         LaunchEditor = true;
                         break;
+                    case CRASH_REPORT_ARG:
+                        if (i + 1 < args.Length)
+                            CrashReport.ShowSavedReport(args[++i]);
+                        break;
                     case LAUNCH_INSTALLATION_ARG:
-                        bool result = LaunchInstallation(args, i);
-                        if (!result) KillApp = true;
-                        else EndPrase = true;
-                        goto EscapeLoop;
+                        if (!LaunchInstallation(args, i))
+                        {
+                            Console.WriteLine("Could not launch the specified installation. " +
+                                              "Usage: --launch <profileName> <installationName>");
+                            Application.Current?.Shutdown();
+                        }
+                        return;
                 }
             }
-
-        EscapeLoop:
-
-            if (EndPrase) return;
-            else if (KillApp) Application.Current.MainWindow.Close();
         }
+
         private static void InvalidMessage(string argument) => Console.WriteLine(string.Format("{0} {1}", WRONG_ARGUMENT_MESSAGE, argument));
         private static void ShowHelp() => Console.WriteLine(String.Join(Environment.NewLine, HELP_MESSAGE));
         private static bool LaunchInstallation(string[] args, int index)
         {
-            int count = args.Length - 1;
-            if (index + 2 <= count)
-            {
-                var profiles = ViewModels.MainDataModel.Default.Config.profiles;
-                string profileName = args[index + 1];
-                string installationName = args[index + 2];
+            if (index + 2 >= args.Length) return false;
 
-                //Profiles Not Found
-                if (profiles == null) return false;
-                //Profile Not Found
-                else if (!profiles.ContainsKey(profileName)) return false;
-                //Installation Not Found
-                else if (!profiles[profileName].Installations.Any(x => x.DisplayName == installationName)) return false;
-                //Launch Installation
-                else
-                {
-                    var p = profiles[profileName];
-                    var i = p.Installations.Where(x => x.DisplayName == installationName).FirstOrDefault();
-                    bool c = Properties.LauncherSettings.Default.KeepLauncherOpen;
-                    if (KeepOpenOnLaunch) c = true;
-                    else if (CloseOnLaunch) c = false;
-                    ViewModels.MainDataModel.Default.Play(p, i, c, LaunchEditor, false);
-                    return true;
-                }
-            }
-            //Not Enough Args
-            else return false;
+            var profiles = ViewModels.MainDataModel.Default.Config?.profiles;
+            if (profiles == null) return false;
+
+            string profileName = args[index + 1];
+            string installationName = args[index + 2];
+
+            // Accept the profile name shown in the UI (as --help documents)
+            // as well as its UUID.
+            var profile = profiles.Values.FirstOrDefault(x =>
+                string.Equals(x.Name, profileName, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(x.UUID, profileName, StringComparison.OrdinalIgnoreCase));
+            if (profile?.Installations == null) return false;
+
+            var installation = profile.Installations.FirstOrDefault(x =>
+                string.Equals(x.DisplayName, installationName, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(x.DirectoryName, installationName, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(x.InstallationUUID, installationName, StringComparison.OrdinalIgnoreCase));
+            if (installation == null) return false;
+
+            bool keepOpen = Properties.LauncherSettings.Default.KeepLauncherOpen;
+            if (KeepOpenOnLaunch) keepOpen = true;
+            else if (CloseOnLaunch) keepOpen = false;
+            ViewModels.MainDataModel.Default.Play(profile, installation, keepOpen, LaunchEditor, false);
+            return true;
         }
-        private static void HideWindow() => Application.Current.MainWindow.Hide();
+
+        private static void HideWindow() => Application.Current?.MainWindow?.Hide();
     }
 }

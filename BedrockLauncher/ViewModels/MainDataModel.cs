@@ -45,32 +45,66 @@ namespace BedrockLauncher.ViewModels
         {
             if (IsVersionsUpdating) return;
             IsVersionsUpdating = true;
+            try
+            {
+                await PackageManager.VersionDownloader.UpdateVersionList(Versions, onLoad);
 
-            await PackageManager.VersionDownloader.UpdateVersionList(Versions, onLoad);
-
-            foreach (BLProfile profile in Config.profiles.Values)
-                foreach (BLInstallation installation in profile.Installations ?? Enumerable.Empty<BLInstallation>())
-                    installation.RefreshVersion();
-
-            IsVersionsUpdating = false;
+                foreach (BLProfile profile in Config.profiles.Values)
+                    foreach (BLInstallation installation in profile.Installations ?? Enumerable.Empty<BLInstallation>())
+                        installation.RefreshVersion();
+            }
+            finally
+            {
+                // A failed refresh must not block every later refresh.
+                IsVersionsUpdating = false;
+            }
         });
         public void LoadConfig() => Application.Current.Dispatcher.Invoke(() =>
         {
             Config = BLProfileList.Load(FilePaths.GetProfilesFilePath(), Properties.LauncherSettings.Default.CurrentProfileUUID, Properties.LauncherSettings.Default.CurrentInstallationUUID);
         });
 
-        public async void KillGame() => await PackageManager.ClosePackage();
+        public async void KillGame() =>
+            await Pages.UiFeedback.RunGuarded(() => PackageManager.ClosePackage(),
+                "ゲームの終了", "Closing the game");
         public async void RepairVersion(MCVersion v)
         {
-            if (v.PackageType == BedrockLauncher.UpdateProcessor.Enums.PackageType.GDK)
-                await PackageManager.InstallGdkPackage(v);
-            else
-                await PackageManager.DownloadPackage(v);
+            if (v == null)
+            {
+                Pages.UiFeedback.Warn("修復するバージョンが選ばれてないよ。",
+                    "No version is selected to repair.");
+                return;
+            }
+            await Pages.UiFeedback.RunGuarded(async () =>
+            {
+                if (v.PackageType == BedrockLauncher.UpdateProcessor.Enums.PackageType.GDK)
+                    await PackageManager.InstallGdkPackage(v);
+                else
+                    await PackageManager.DownloadPackage(v);
+            }, "バージョンの修復", "Repairing the version");
         }
-        public async void RemoveVersion(MCVersion v) => await PackageManager.RemovePackage(v);
+        public async void RemoveVersion(MCVersion v)
+        {
+            if (v == null) return;
+            await Pages.UiFeedback.RunGuarded(() => PackageManager.RemovePackage(v),
+                "バージョンの削除", "Removing the version");
+        }
         public async void Play(BLProfile p, BLInstallation i, bool KeepLauncherOpen, bool LaunchEditor, bool Save = true)
         {
-            if (i == null || i.Version == null) return;
+            if (p == null || i == null)
+            {
+                Pages.UiFeedback.Warn(
+                    "起動構成が選ばれてないよ。起動構成を作るか、選んでからプレイしてね。",
+                    "No installation is selected. Create or select an installation first.");
+                return;
+            }
+            if (i.Version == null)
+            {
+                Pages.UiFeedback.Warn(
+                    "この起動構成のバージョンが見つからないよ。バージョン一覧を更新するか、起動構成を編集してバージョンを選び直してね。",
+                    "This installation's version could not be found. Refresh the version list or edit the installation and pick a version again.");
+                return;
+            }
 
             i.LastPlayed = DateTime.Now;
             MainDataModel.Default.Config.Installation_UpdateLP(i);
@@ -84,7 +118,9 @@ namespace BedrockLauncher.ViewModels
             var Version = i.Version;
             var Path = MainDataModel.Default.FilePaths.GetInstallationPackageDataPath(p.UUID, i.DirectoryName_Full);
 
-            await PackageManager.Play(p, Version, Path, KeepLauncherOpen, LaunchEditor);
+            await Pages.UiFeedback.RunGuarded(
+                () => PackageManager.Play(p, Version, Path, KeepLauncherOpen, LaunchEditor),
+                "ゲームの起動", "Launching the game");
         }
 
         /// <summary>
@@ -93,21 +129,31 @@ namespace BedrockLauncher.ViewModels
         /// </summary>
         public async void Install(BLProfile p, BLInstallation i)
         {
-            if (i == null) return;
+            if (p == null || i == null)
+            {
+                Pages.UiFeedback.Warn("インストールする起動構成が選ばれてないよ。",
+                    "No installation is selected to install.");
+                return;
+            }
 
             var Version = i.Version;
             if (Version == null)
             {
-                System.Diagnostics.Trace.WriteLine($"Install skipped: the version of installation '{i.DisplayName_Full}' is not available.");
+                Pages.UiFeedback.Warn(
+                    "この起動構成のバージョンが見つからないよ。バージョン一覧を更新するか、起動構成を編集してバージョンを選び直してね。",
+                    "This installation's version could not be found. Refresh the version list or edit the installation and pick a version again.");
                 return;
             }
 
             var Path = MainDataModel.Default.FilePaths.GetInstallationPackageDataPath(p.UUID, i.DirectoryName_Full);
 
-            if (Version.PackageType == BedrockLauncher.UpdateProcessor.Enums.PackageType.GDK)
-                await PackageManager.InstallGdkPackage(Version, Path);
-            else
-                await PackageManager.InstallPackage(Version, Path);
+            await Pages.UiFeedback.RunGuarded(async () =>
+            {
+                if (Version.PackageType == BedrockLauncher.UpdateProcessor.Enums.PackageType.GDK)
+                    await PackageManager.InstallGdkPackage(Version, Path);
+                else
+                    await PackageManager.InstallPackage(Version, Path);
+            }, "インストール", "Installing");
         }
 
         #endregion

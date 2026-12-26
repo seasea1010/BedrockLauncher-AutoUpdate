@@ -48,6 +48,13 @@ namespace BedrockLauncher.Pages.Preview.Installation
 
             InstallationIconSelect.Init(i);
 
+            var (modLoader, forceCloseOreUi) =
+                Handlers.ModLoaderIntegration.GetToggles(i.InstallationUUID);
+            ModLoaderCheckBox.IsChecked = modLoader;
+            ForceCloseOreUiCheckBox.IsChecked = forceCloseOreUi;
+            LeviLaminaCheckBox.IsChecked =
+                Handlers.ModLoaderIntegration.GetLeviLaminaToggle(i.InstallationUUID);
+
             Header.SetResourceReference(TextBlock.TextProperty, "EditInstallationScreen_AltTitle");
             CreateButton.SetResourceReference(Button.ContentProperty, "EditInstallationScreen_AltCreateButton");
         }
@@ -62,15 +69,84 @@ namespace BedrockLauncher.Pages.Preview.Installation
 
         private MCVersion GetVersion(string uuid) => MainDataModel.Default.Versions.Where(x => x.UUID == uuid).FirstOrDefault();
 
+        private bool ValidateVersionSelection()
+        {
+            if (GetVersion(ViewModel.SelectedVersionUUID) != null) return true;
+            System.Windows.MessageBox.Show(
+                BedrockLauncher.Localization.Language.LanguageManager.GetResource("EditInstallationScreen_NoVersionSelected_Text") as string
+                    ?? "Choose a version first. If the version list is empty, check your connection and refresh.",
+                BedrockLauncher.Localization.Language.LanguageManager.GetResource("EditInstallationScreen_NoVersionSelected_Title") as string
+                    ?? "No version selected",
+                System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+            return false;
+        }
+
+        // ForceCloseOreUI is a ModLoader DLL, so it forces ModLoader on;
+        // turning ModLoader off turns ForceCloseOreUI off with it.
+        private void ModLoaderCheckBox_Click(object sender, RoutedEventArgs e)
+        {
+            if (ModLoaderCheckBox.IsChecked != true)
+                ForceCloseOreUiCheckBox.IsChecked = false;
+        }
+
+        private void ForceCloseOreUiCheckBox_Click(object sender, RoutedEventArgs e)
+        {
+            if (ForceCloseOreUiCheckBox.IsChecked == true)
+                ModLoaderCheckBox.IsChecked = true;
+        }
+
+        private bool SaveModToggles(string installationUuid)
+        {
+            try
+            {
+                Handlers.ModLoaderIntegration.SetToggles(
+                    installationUuid,
+                    ModLoaderCheckBox.IsChecked == true,
+                    ForceCloseOreUiCheckBox.IsChecked == true);
+                Handlers.ModLoaderIntegration.SetLeviLaminaToggle(
+                    installationUuid,
+                    LeviLaminaCheckBox.IsChecked == true);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                System.Windows.MessageBox.Show(
+                    ex.Message,
+                    BedrockLauncher.Localization.Language.LanguageManager.GetResource("Mod_Title") as string
+                        ?? "DLL mods",
+                    System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+                return false;
+            }
+        }
+
         private void UpdateInstallation()
         {
-            MainDataModel.Default.Config.Installation_Edit(ViewModel.SelectedUUID, ViewModel.InstallationName, GetVersion(ViewModel.SelectedVersionUUID), ViewModel.InstallationName, InstallationIconSelect.IconPath, InstallationIconSelect.IsIconCustom);
-            MainViewModel.Default.SetOverlayFrame(null);
+            if (!ValidateVersionSelection()) return;
+            bool ok = MainDataModel.Default.Config.Installation_Edit(ViewModel.SelectedUUID, ViewModel.InstallationName, GetVersion(ViewModel.SelectedVersionUUID), ViewModel.InstallationName, InstallationIconSelect.IconPath, InstallationIconSelect.IsIconCustom);
+            if (ok && SaveModToggles(ViewModel.SelectedUUID))
+                MainViewModel.Default.SetOverlayFrame(null);
         }
 
         private void CreateInstallation()
         {
+            if (!ValidateVersionSelection()) return;
+            // Installation_Create does not return the new UUID, so diff the
+            // installation list to find the one that was just added.
+            var before = new HashSet<string>(
+                (MainDataModel.Default.Config.CurrentInstallations ?? Enumerable.Empty<BLInstallation>())
+                    .Select(x => x.InstallationUUID));
             MainDataModel.Default.Config.Installation_Create(ViewModel.InstallationName, GetVersion(ViewModel.SelectedVersionUUID), ViewModel.InstallationName, InstallationIconSelect.IconPath, InstallationIconSelect.IsIconCustom);
+            var created = (MainDataModel.Default.Config.CurrentInstallations ?? Enumerable.Empty<BLInstallation>())
+                .FirstOrDefault(x => !before.Contains(x.InstallationUUID));
+            if (created != null)
+                SaveModToggles(created.InstallationUUID);
+            else if (ModLoaderCheckBox.IsChecked == true || ForceCloseOreUiCheckBox.IsChecked == true || LeviLaminaCheckBox.IsChecked == true)
+                System.Windows.MessageBox.Show(
+                    BedrockLauncher.Localization.Language.LanguageManager.GetResource("Mod_CreateSaveFailed") as string
+                        ?? "The installation was created, but the mod toggles could not be saved. Open the installation's edit screen to set them again.",
+                    BedrockLauncher.Localization.Language.LanguageManager.GetResource("Mod_Title") as string
+                        ?? "DLL mods",
+                    System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
             MainViewModel.Default.SetOverlayFrame(null);
         }
 

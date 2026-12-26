@@ -29,7 +29,7 @@ namespace BedrockLauncher.Classes.Launcher
             }
             string MinecraftRSS()
             {
-                var attributes = this.SpecificItem.Element.Elements();
+                var attributes = this.SpecificItem?.Element.Elements();
                 if (attributes != null)
                 {
                     if (attributes.ToList().Exists(x => x.Name.LocalName == "primaryTag"))
@@ -60,7 +60,7 @@ namespace BedrockLauncher.Classes.Launcher
 
             string RSS()
             {
-                var elements = this.SpecificItem.Element.Elements();
+                var elements = this.SpecificItem?.Element.Elements();
                 if (elements != null)
                 {
                     if (elements.ToList().Exists(x => x.Name.LocalName == "imageURL"))
@@ -69,7 +69,7 @@ namespace BedrockLauncher.Classes.Launcher
                         return result.Value;
                     }
                 }
-                var attributes = this.SpecificItem.Element.Attributes();
+                var attributes = this.SpecificItem?.Element.Attributes();
                 if (attributes != null)
                 {
                     if (attributes.ToList().Exists(x => x.Name.LocalName == "image"))
@@ -83,7 +83,7 @@ namespace BedrockLauncher.Classes.Launcher
             }
             string MinecraftRSS()
             {
-                var attributes = this.SpecificItem.Element.Elements();
+                var attributes = this.SpecificItem?.Element.Elements();
                 if (attributes != null)
                 {
                     if (attributes.ToList().Exists(x => x.Name.LocalName == "imageURL"))

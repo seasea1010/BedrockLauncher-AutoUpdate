@@ -1,0 +1,272 @@
+<Window x:Class="BedrockLauncher.Installer.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="BedrockLauncher"
+        Icon="/BedrockLauncherSetup;component/Resources/images/icons/launcher_icon.ico"
+        Width="880" Height="560" MinWidth="640" MinHeight="460"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource Background.Secondary}"
+        Foreground="White"
+        FontFamily="{StaticResource Font.NotoSans}"
+        UseLayoutRounding="True" SnapsToDevicePixels="True"
+        KeyboardNavigation.TabNavigation="Cycle">
+    <!--
+      Layout mirrors the launcher's Welcome screen
+      (BedrockLauncher/Pages/Welcome/WelcomePage.xaml):
+      firstlaunchbackground.jpg full-bleed, #7F000000 overlay,
+      centred #FF262626 card (CornerRadius 2), disclaimer bottom-right,
+      #FF313131 separator above a bottom-right button row.
+      The card is size-capped instead of fixed so small windows and
+      high-DPI scaling keep everything reachable (pages scroll).
+    -->
+    <Grid>
+        <Grid.Background>
+            <ImageBrush ImageSource="/BedrockLauncherSetup;component/Resources/images/bg/firstlaunchbackground.jpg"
+                        Stretch="UniformToFill"/>
+        </Grid.Background>
+        <Grid Background="#7F000000">
+            <TextBlock x:Name="DisclaimerText" Foreground="White"
+                       FontFamily="{StaticResource Font.NotoSans}"
+                       FontSize="11" FontWeight="Bold"
+                       Margin="20,20" HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
+
+            <Border CornerRadius="2" Background="#FF262626"
+                    MaxWidth="660" MaxHeight="440" Margin="24"
+                    VerticalAlignment="Center" HorizontalAlignment="Center">
+                <Grid SnapsToDevicePixels="True">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="1"/>
+                        <RowDefinition Height="72"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- ===== Page: Welcome ===== -->
+                    <ScrollViewer x:Name="PageWelcome" Grid.Row="0"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Top">
+                            <TextBlock Text="BedrockLauncher" HorizontalAlignment="Center"
+                                       Foreground="White" FontSize="40" Margin="0,36,0,0"
+                                       FontFamily="{StaticResource Font.MinecraftTen}"
+                                       TextOptions.TextHintingMode="Fixed"
+                                       TextOptions.TextFormattingMode="Display"/>
+                            <TextBlock x:Name="WelcomeTitle" Style="{StaticResource PageTitle}"
+                                       Margin="0,10,0,0"/>
+                            <TextBlock x:Name="VersionText" Style="{StaticResource PageBodySecondary}"
+                                       HorizontalAlignment="Center" TextAlignment="Center"
+                                       Margin="0,8,0,0"/>
+                            <TextBlock x:Name="WelcomeBody" Style="{StaticResource PageBody}"
+                                       HorizontalAlignment="Center" TextAlignment="Center"
+                                       Margin="40,22,40,0"/>
+                            <TextBlock x:Name="HashWarningText" Style="{StaticResource PageBodySecondary}"
+                                       Foreground="#FFFFC46B" HorizontalAlignment="Center"
+                                       TextAlignment="Center" Margin="40,14,40,0"
+                                       Visibility="Collapsed"/>
+                            <Border x:Name="RuntimeWarning" Visibility="Collapsed"
+                                    Background="{StaticResource Background.Tertiary}"
+                                    BorderBrush="{StaticResource Seperator.Background}"
+                                    BorderThickness="1" Margin="40,20,40,20" Padding="12,10">
+                                <StackPanel>
+                                    <TextBlock x:Name="RuntimeWarningTitle" Style="{StaticResource PageBody}"
+                                               FontWeight="Bold"/>
+                                    <TextBlock x:Name="RuntimeWarningBody" Style="{StaticResource PageBodySecondary}"
+                                               Margin="0,4,0,0"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                        <Button x:Name="RuntimeDownloadButton" Style="{StaticResource DialogButton}"
+                                                Height="32" TabIndex="1"
+                                                Click="RuntimeDownloadButton_Click"/>
+                                        <Button x:Name="RuntimeWingetButton" Style="{StaticResource DialogButton}"
+                                                Height="32" Margin="8,0,0,0" TabIndex="2"
+                                                Visibility="Collapsed"
+                                                Click="RuntimeWingetButton_Click"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- ===== Page: Maintenance (existing install) ===== -->
+                    <ScrollViewer x:Name="PageMaintenance" Grid.Row="0" Visibility="Collapsed"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel HorizontalAlignment="Stretch" VerticalAlignment="Top">
+                            <TextBlock x:Name="MaintenanceTitle" Style="{StaticResource PageTitle}"/>
+                            <TextBlock x:Name="MaintenanceBody" Style="{StaticResource PageBody}"
+                                       HorizontalAlignment="Center" TextAlignment="Center"
+                                       Margin="40,18,40,0"/>
+                            <StackPanel Margin="120,30,60,20">
+                                <RadioButton x:Name="MaintenanceUpgradeRadio" IsChecked="True"
+                                             GroupName="Maintenance" TabIndex="1"
+                                             Margin="0,0,0,14"
+                                             Checked="MaintenanceRadio_Checked"/>
+                                <RadioButton x:Name="MaintenanceRepairRadio"
+                                             GroupName="Maintenance" TabIndex="2"
+                                             Margin="0,0,0,14"
+                                             Checked="MaintenanceRadio_Checked"/>
+                                <RadioButton x:Name="MaintenanceUninstallRadio"
+                                             GroupName="Maintenance" TabIndex="3"
+                                             Margin="0,0,0,14"
+                                             Checked="MaintenanceRadio_Checked"/>
+                                <CheckBox x:Name="UninstallKeepDataCheck" IsChecked="True"
+                                          Margin="24,0,0,0" TabIndex="4"
+                                          Visibility="Collapsed"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- ===== Page: Location ===== -->
+                    <ScrollViewer x:Name="PageLocation" Grid.Row="0" Visibility="Collapsed"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel HorizontalAlignment="Stretch" VerticalAlignment="Top">
+                            <TextBlock x:Name="LocationTitle" Style="{StaticResource PageTitle}"/>
+                            <TextBlock x:Name="LocationBody" Style="{StaticResource PageBody}"
+                                       HorizontalAlignment="Center" TextAlignment="Center"
+                                       Margin="40,18,40,0"/>
+                            <Grid Margin="40,28,40,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="InstallPathBox" Height="36" TabIndex="1"
+                                         TextChanged="InstallPathBox_TextChanged"/>
+                                <Button x:Name="BrowseButton" Grid.Column="1"
+                                        Style="{StaticResource DialogButton}" Height="36"
+                                        Margin="8,0,0,0" TabIndex="2"
+                                        Click="BrowseButton_Click"/>
+                            </Grid>
+                            <TextBlock x:Name="SpaceText" Style="{StaticResource PageBodySecondary}"
+                                       Margin="40,14,40,0"/>
+                            <TextBlock x:Name="UpgradeText" Style="{StaticResource PageBodySecondary}"
+                                       Margin="40,8,40,0" Visibility="Collapsed"/>
+                            <TextBlock x:Name="LocationErrorText" Style="{StaticResource PageBody}"
+                                       Foreground="#FFFF6B6B" Margin="40,14,40,20"
+                                       Visibility="Collapsed"/>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- ===== Page: Options ===== -->
+                    <ScrollViewer x:Name="PageOptions" Grid.Row="0" Visibility="Collapsed"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel HorizontalAlignment="Stretch" VerticalAlignment="Top">
+                            <TextBlock x:Name="OptionsTitle" Style="{StaticResource PageTitle}"/>
+                            <StackPanel Margin="80,30,60,20">
+                                <CheckBox x:Name="DesktopShortcutCheck" IsChecked="True"
+                                          Margin="0,0,0,16" TabIndex="1"/>
+                                <CheckBox x:Name="LaunchAfterCheck" IsChecked="True"
+                                          Margin="0,0,0,16" TabIndex="2"/>
+                                <CheckBox x:Name="MigrateDataCheck"
+                                          Margin="0,0,0,8" TabIndex="3"
+                                          Checked="MigrateDataCheck_Changed"
+                                          Unchecked="MigrateDataCheck_Changed"/>
+                                <TextBlock x:Name="MigrateDataHintText" Style="{StaticResource PageBodySecondary}"
+                                           Margin="24,0,0,8" Visibility="Collapsed"/>
+                                <Grid x:Name="MigrateDataRow" Margin="24,0,0,16"
+                                      Visibility="Collapsed">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="MigrateDataBox" Height="36" TabIndex="4"/>
+                                    <Button x:Name="MigrateBrowseButton" Grid.Column="1"
+                                            Style="{StaticResource DialogButton}" Height="36"
+                                            Margin="8,0,0,0" TabIndex="5"
+                                            Click="MigrateBrowseButton_Click"/>
+                                </Grid>
+                                <TextBlock x:Name="StartMenuNoteText" Style="{StaticResource PageBodySecondary}"
+                                           Margin="0,6,0,0"/>
+                                <TextBlock x:Name="AutoUpdateNoteText" Style="{StaticResource PageBodySecondary}"
+                                           Margin="0,10,0,0"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- ===== Page: Installing ===== -->
+                    <ScrollViewer x:Name="PageInstalling" Grid.Row="0" Visibility="Collapsed"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel HorizontalAlignment="Stretch" VerticalAlignment="Top">
+                            <TextBlock x:Name="InstallingTitle" Style="{StaticResource PageTitle}"/>
+                            <TextBlock x:Name="InstallingBody" Style="{StaticResource PageBody}"
+                                       HorizontalAlignment="Center" TextAlignment="Center"
+                                       Margin="40,18,40,0"/>
+                            <!-- MainPage.xaml progress bar: Height 32, green on black,
+                                 label overlaid on the left. -->
+                            <Grid Margin="40,36,40,0">
+                                <ProgressBar x:Name="InstallProgressBar" Minimum="0" Maximum="1"/>
+                                <TextBlock x:Name="ProgressPercentText" Foreground="White"
+                                           FontFamily="{StaticResource Font.NotoSans}"
+                                           FontSize="12" Margin="26,0,0,0"
+                                           HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                            </Grid>
+                            <TextBlock x:Name="CurrentFileText" Style="{StaticResource PageBodySecondary}"
+                                       Margin="40,14,40,0" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="InstallErrorText" Style="{StaticResource PageBody}"
+                                       Foreground="#FFFF6B6B" Margin="40,14,40,0"
+                                       Visibility="Collapsed"/>
+                            <Button x:Name="OpenLogButton" Style="{StaticResource DialogButton}"
+                                    Height="32" Margin="40,16,0,20" TabIndex="1"
+                                    HorizontalAlignment="Left" Visibility="Collapsed"
+                                    Click="OpenLogButton_Click"/>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- ===== Page: Finish ===== -->
+                    <ScrollViewer x:Name="PageFinish" Grid.Row="0" Visibility="Collapsed"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Top">
+                            <TextBlock Text="BedrockLauncher" HorizontalAlignment="Center"
+                                       Foreground="White" FontSize="40" Margin="0,40,0,0"
+                                       FontFamily="{StaticResource Font.MinecraftTen}"
+                                       TextOptions.TextHintingMode="Fixed"
+                                       TextOptions.TextFormattingMode="Display"/>
+                            <TextBlock x:Name="FinishTitle" Style="{StaticResource PageTitle}"
+                                       Margin="0,14,0,0"/>
+                            <TextBlock x:Name="FinishBody" Style="{StaticResource PageBody}"
+                                       HorizontalAlignment="Center" TextAlignment="Center"
+                                       Margin="40,20,40,0"/>
+                            <TextBlock x:Name="FinishPathText" Style="{StaticResource PageBodySecondary}"
+                                       HorizontalAlignment="Center" TextAlignment="Center"
+                                       Margin="40,10,40,0"/>
+                            <TextBlock x:Name="FinishWarningsText" Style="{StaticResource PageBodySecondary}"
+                                       Foreground="#FFFFC46B" Margin="40,16,40,0"
+                                       Visibility="Collapsed"/>
+                            <Button x:Name="FinishOpenLogButton" Style="{StaticResource DialogButton}"
+                                    Height="32" Margin="0,16,0,20" TabIndex="1"
+                                    HorizontalAlignment="Center"
+                                    Click="OpenLogButton_Click"/>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- WelcomePageOne.xaml separator: #FF313131, 1px -->
+                    <Border Grid.Row="1" Background="#FF313131"/>
+
+                    <!-- Welcome button row: bottom-right, DialogButton height 32,
+                         primary action is the launcher's green play button image.
+                         Enter = primary (IsDefault), Esc = cancel (IsCancel),
+                         Tab order: Back, Cancel, Next. -->
+                    <StackPanel Grid.Row="2" Margin="0,0,8,8" Orientation="Horizontal"
+                                HorizontalAlignment="Right" VerticalAlignment="Bottom">
+                        <Button x:Name="BackButton" Style="{StaticResource DialogButton}"
+                                Height="32" VerticalAlignment="Bottom" TabIndex="10"
+                                Click="BackButton_Click" Visibility="Collapsed"/>
+                        <Button x:Name="CancelButton" Style="{StaticResource DialogButton}"
+                                Height="32" VerticalAlignment="Bottom" TabIndex="11"
+                                IsCancel="True"
+                                Click="CancelButton_Click"/>
+                        <Button x:Name="NextButton" Style="{StaticResource BigGreenButton}"
+                                Width="210" Height="48" Margin="4,4,4,0"
+                                VerticalAlignment="Bottom" TabIndex="12"
+                                IsDefault="True"
+                                Click="NextButton_Click">
+                            <TextBlock x:Name="NextButtonText" Style="{StaticResource BigGreenButton_Text}"
+                                       FontSize="22"/>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

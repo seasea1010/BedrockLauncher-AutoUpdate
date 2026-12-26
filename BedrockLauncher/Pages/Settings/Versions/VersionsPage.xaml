@@ -7,6 +7,7 @@
       xmlns:classes="clr-namespace:BedrockLauncher.Classes"
       xmlns:viewModels="clr-namespace:BedrockLauncher.ViewModels"
       xmlns:converters="clr-namespace:JemExtensions.WPF.Converters;assembly=JemExtensions"
+      xmlns:controls2="clr-namespace:BedrockLauncher.Pages.General"
       xmlns:local="clr-namespace:BedrockLauncher"
       mc:Ignorable="d" 
       d:DataContext="{d:DesignInstance Type=viewModels:MainDataModel}"
@@ -15,6 +16,7 @@
     <Page.Resources>
         <converters:InvertableBooleanToVisibilityConverter x:Key="VisibleIfTrueConverter" />
         <converters:InverseBooleanConverter x:Key="InverseBooleanConverter"></converters:InverseBooleanConverter>
+        <converters:EmptyItemCountConverter x:Key="IntToVisibilityConverter"/>
         <CollectionViewSource x:Key="VersionsSource" Source="{Binding Path=Versions}" Filter="CollectionViewSource_Filter"></CollectionViewSource>
         <Style TargetType="{x:Type CheckBox}" x:Key="Checkbox" BasedOn="{StaticResource {x:Type CheckBox}}">
             <Setter Property="Foreground" Value="#FFCCCCCC"/>
@@ -51,7 +53,7 @@
                                    FontFamily="/BedrockLauncher;component/Resources/fonts/#Minecraft Ten"
                                    FontSize="28"
                                    TextOptions.TextHintingMode="Fixed"/>
-                        <TextBlock Text="Install Store builds, keep older versions ready, and switch from the Play page."
+                        <TextBlock Text="{DynamicResource VersionsPage_Description}"
                                    Foreground="#FFE6E6E6"
                                    FontFamily="/BedrockLauncher;component/Resources/fonts/#Noto Sans"
                                    FontSize="13"
@@ -85,5 +87,8 @@
                       Padding="8"
                       ItemTemplate="{StaticResource VersionItemTemplate}"/>
         </Border>
+        <controls2:General_ResultPanel PanelType="NoContent" Grid.Row="1" Margin="18"
+            VerticalAlignment="Stretch" HorizontalAlignment="Stretch"
+            Visibility="{Binding ElementName=VersionsList, Path=Items.Count, Converter={StaticResource IntToVisibilityConverter}}"/>
     </Grid>
 </Page>

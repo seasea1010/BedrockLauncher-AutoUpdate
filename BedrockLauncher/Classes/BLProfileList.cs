@@ -52,12 +52,14 @@ namespace BedrockLauncher.Classes
             get
             {
                 Depends.On(Properties.LauncherSettings.Default.CurrentProfileUUID);
-                if (profiles.ContainsKey(Properties.LauncherSettings.Default.CurrentProfileUUID)) return profiles[Properties.LauncherSettings.Default.CurrentProfileUUID];
+                string uuid = Properties.LauncherSettings.Default.CurrentProfileUUID;
+                if (!string.IsNullOrEmpty(uuid) && profiles != null && profiles.TryGetValue(uuid, out var profile)) return profile;
                 else return null;
             }
             set
             {
-                if (profiles.ContainsKey(Properties.LauncherSettings.Default.CurrentProfileUUID)) profiles[Properties.LauncherSettings.Default.CurrentProfileUUID] = value;
+                string uuid = Properties.LauncherSettings.Default.CurrentProfileUUID;
+                if (!string.IsNullOrEmpty(uuid) && profiles != null && profiles.ContainsKey(uuid)) profiles[uuid] = value;
             }
         }
 
@@ -67,8 +69,7 @@ namespace BedrockLauncher.Classes
             get
             {
                 Depends.On(Properties.LauncherSettings.Default.CurrentProfileUUID);
-                if (profiles.ContainsKey(Properties.LauncherSettings.Default.CurrentProfileUUID)) return profiles[Properties.LauncherSettings.Default.CurrentProfileUUID].ImagePath;
-                return string.Empty;
+                return CurrentProfile?.ImagePath ?? string.Empty;
             }
         }
         [JsonIgnore] 
@@ -119,92 +120,182 @@ namespace BedrockLauncher.Classes
 
         public static BLProfileList Load(string filePath, string lastProfile = null, string lastInstallation = null)
         {
-            string json;
             BLProfileList fileData = new BLProfileList();
             if (File.Exists(filePath))
             {
-                json = File.ReadAllText(filePath);
                 try
                 {
+                    string json = File.ReadAllText(filePath);
                     fileData = JsonConvert.DeserializeObject<BLProfileList>(json, new JsonSerializerSettings()
                     {
                         NullValueHandling = NullValueHandling.Include,
                         MissingMemberHandling = MissingMemberHandling.Ignore
-                    });
+                    }) ?? new BLProfileList();
                 }
-                catch
+                catch (Exception ex)
                 {
+                    // Never overwrite a corrupt profile file with an empty one:
+                    // keep a timestamped copy so it can be recovered by hand.
+                    Trace.WriteLine("Could not load profiles; starting empty. " + ex.Message);
+                    try
+                    {
+                        string backup = filePath + ".corrupt-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
+                        File.Copy(filePath, backup, false);
+                    }
+                    catch (Exception backupEx)
+                    {
+                        Trace.WriteLine("Could not back up corrupt profile file: " + backupEx.Message);
+                    }
                     fileData = new BLProfileList();
                 }
             }
+            fileData.Normalize();
             fileData.FilePath = filePath;
             fileData.Init(lastProfile, lastInstallation);
             fileData.Validate();
             return fileData;
         }
-        public void Init(string lastProfile = null, string lastInstallation = null)
+
+        /// <summary>Repairs nulls that hand-edited or partially written JSON can contain.</summary>
+        private void Normalize()
         {
-            foreach(var profile in profiles) profile.Value.UUID = profile.Key;
-
-            if (profiles.ContainsKey(Properties.LauncherSettings.Default.CurrentProfileUUID)) Properties.LauncherSettings.Default.CurrentProfileUUID = lastProfile;
-            else if (profiles.Count != 0) Properties.LauncherSettings.Default.CurrentProfileUUID = profiles.First().Key;
-
-            if (CurrentProfile != null)
+            if (profiles == null) profiles = new Dictionary<string, BLProfile>();
+            foreach (var key in profiles.Where(x => x.Value == null).Select(x => x.Key).ToList())
+                profiles.Remove(key);
+            foreach (var profile in profiles.Values)
             {
-                if (CurrentInstallations.Any(x => x.InstallationUUID == lastInstallation)) CurrentInstallationUUID = lastInstallation;
-                else if (CurrentInstallations.Count != 0) CurrentInstallationUUID = CurrentInstallations.First().InstallationUUID;
+                profile.Name = profile.Name ?? string.Empty;
+                profile.ProfilePath = profile.ProfilePath ?? string.Empty;
+                if (profile.Installations == null)
+                    profile.Installations = new ObservableCollection<BLInstallation>();
+                foreach (var installation in profile.Installations.Where(x => x == null).ToList())
+                    profile.Installations.Remove(installation);
+                foreach (var installation in profile.Installations)
+                {
+                    if (string.IsNullOrEmpty(installation.InstallationUUID))
+                        installation.InstallationUUID = Guid.NewGuid().ToString();
+                }
             }
         }
-        public void Save(string filePath)
+        public void Init(string lastProfile = null, string lastInstallation = null)
         {
-            string json = JsonConvert.SerializeObject(this, Formatting.Indented);
-            File.WriteAllText(filePath, json);
+            if (profiles == null) profiles = new Dictionary<string, BLProfile>();
+            foreach (var profile in profiles) profile.Value.UUID = profile.Key;
+
+            string savedProfile = Properties.LauncherSettings.Default.CurrentProfileUUID;
+            if (!string.IsNullOrEmpty(lastProfile) && profiles.ContainsKey(lastProfile))
+                Properties.LauncherSettings.Default.CurrentProfileUUID = lastProfile;
+            else if (string.IsNullOrEmpty(savedProfile) || !profiles.ContainsKey(savedProfile))
+                Properties.LauncherSettings.Default.CurrentProfileUUID =
+                    profiles.Count != 0 ? profiles.First().Key : string.Empty;
+            Properties.LauncherSettings.Default.Save();
+
+            if (CurrentProfile != null && CurrentInstallations != null)
+            {
+                if (!string.IsNullOrEmpty(lastInstallation) &&
+                    CurrentInstallations.Any(x => x.InstallationUUID == lastInstallation))
+                    CurrentInstallationUUID = lastInstallation;
+                else if (!CurrentInstallations.Any(x => x.InstallationUUID == CurrentInstallationUUID) &&
+                         CurrentInstallations.Count != 0)
+                    CurrentInstallationUUID = CurrentInstallations.First().InstallationUUID;
+            }
         }
-        public void Save()
+        private static bool _saveErrorShown;
+
+        public bool Save(string filePath)
         {
-            if (!string.IsNullOrEmpty(FilePath)) Save(FilePath);
+            try
+            {
+                string json = JsonConvert.SerializeObject(this, Formatting.Indented);
+                string directory = Path.GetDirectoryName(filePath);
+                if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+
+                // Atomic write: a crash mid-save must not corrupt the file.
+                string tempPath = filePath + ".tmp-" + Guid.NewGuid().ToString("N");
+                File.WriteAllText(tempPath, json);
+                if (File.Exists(filePath)) File.Replace(tempPath, filePath, null);
+                else File.Move(tempPath, filePath);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine("Failed to save profiles: " + ex);
+                if (!_saveErrorShown)
+                {
+                    _saveErrorShown = true;
+                    try
+                    {
+                        System.Windows.MessageBox.Show(
+                            BedrockLauncher.Localization.Language.LanguageManager.GetResource("Error_SaveProfilesFailed_Text") as string
+                                ?? "Could not save profiles. Check that the launcher folder is writable.",
+                            BedrockLauncher.Localization.Language.LanguageManager.GetResource("Error_SaveProfilesFailed_Title") as string
+                                ?? "Save failed",
+                            System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+                    }
+                    catch { }
+                }
+                return false;
+            }
+        }
+        public bool Save()
+        {
+            return string.IsNullOrEmpty(FilePath) || Save(FilePath);
         }
         public void Validate()
         {
-            BLInstallation latest_release = new BLInstallation()
-            {
-                DisplayName = "Latest Release", //TODO: Localize Display Names
-                DirectoryName = "Latest Release",  //TODO: Localize Directory Names?
-                VersionUUID = Constants.LATEST_RELEASE_UUID,
-                VersioningMode = VersioningMode.LatestRelease,
-                IconPath = Constants.INSTALLATIONS_LATEST_RELEASE_ICONPATH,
-                IsCustomIcon = false,
-                ReadOnly = true,
-                InstallationUUID = Constants.LATEST_RELEASE_UUID
-            };
-            BLInstallation latest_preview = new BLInstallation()
-            {
-                DisplayName = "Latest Preview",  //TODO: Localize Display Names
-                DirectoryName = "Latest Preview",  //TODO: Localize Directory Names?
-                VersionUUID = Constants.LATEST_PREVIEW_UUID,
-                VersioningMode = VersioningMode.LatestPreview,
-                IconPath = Constants.INSTALLATIONS_LATEST_PREVIEW_ICONPATH, 
-                IsCustomIcon = false,
-                ReadOnly = true,
-                InstallationUUID = Constants.LATEST_PREVIEW_UUID
-            };
-
-
+            bool changed = false;
             foreach (var profile in profiles.Values)
             {
-                if (!profile.Installations.Any(x => x.InstallationUUID == latest_release.InstallationUUID && x.ReadOnly))
-                    Installation_Add(latest_release);
-                if (!profile.Installations.Any(x => x.InstallationUUID == latest_preview.InstallationUUID && x.ReadOnly))
-                    Installation_Add(latest_preview);
+                if (profile.Installations == null)
+                {
+                    profile.Installations = new ObservableCollection<BLInstallation>();
+                    changed = true;
+                }
 
-                foreach (var installation in profile.Installations.Where(x => x.VersionUUID == latest_release.VersionUUID))
-                    installation.VersioningMode = VersioningMode.LatestRelease;
+                // Each profile gets its own Latest Release / Preview entries
+                // (previously they were added to the current profile only).
+                if (!profile.Installations.Any(x => x.InstallationUUID == Constants.LATEST_RELEASE_UUID && x.ReadOnly))
+                {
+                    profile.Installations.Add(new BLInstallation()
+                    {
+                        DisplayName = "Latest Release",
+                        DirectoryName = "Latest Release",
+                        VersionUUID = Constants.LATEST_RELEASE_UUID,
+                        VersioningMode = VersioningMode.LatestRelease,
+                        IconPath = Constants.INSTALLATIONS_LATEST_RELEASE_ICONPATH,
+                        IsCustomIcon = false,
+                        ReadOnly = true,
+                        InstallationUUID = Constants.LATEST_RELEASE_UUID
+                    });
+                    changed = true;
+                }
+                if (!profile.Installations.Any(x => x.InstallationUUID == Constants.LATEST_PREVIEW_UUID && x.ReadOnly))
+                {
+                    profile.Installations.Add(new BLInstallation()
+                    {
+                        DisplayName = "Latest Preview",
+                        DirectoryName = "Latest Preview",
+                        VersionUUID = Constants.LATEST_PREVIEW_UUID,
+                        VersioningMode = VersioningMode.LatestPreview,
+                        IconPath = Constants.INSTALLATIONS_LATEST_PREVIEW_ICONPATH,
+                        IsCustomIcon = false,
+                        ReadOnly = true,
+                        InstallationUUID = Constants.LATEST_PREVIEW_UUID
+                    });
+                    changed = true;
+                }
 
-                foreach (var installation in profile.Installations.Where(x => x.VersionUUID == latest_preview.VersionUUID))
-                    installation.VersioningMode = VersioningMode.LatestPreview;
+                foreach (var installation in profile.Installations.Where(x => x.VersionUUID == Constants.LATEST_RELEASE_UUID))
+                    if (installation.VersioningMode != VersioningMode.LatestRelease)
+                    { installation.VersioningMode = VersioningMode.LatestRelease; changed = true; }
+
+                foreach (var installation in profile.Installations.Where(x => x.VersionUUID == Constants.LATEST_PREVIEW_UUID))
+                    if (installation.VersioningMode != VersioningMode.LatestPreview)
+                    { installation.VersioningMode = VersioningMode.LatestPreview; changed = true; }
             }
 
-            Save();
+            // Reading must not require writing (read-only folders still start).
+            if (changed) Save();
         }
 
         private void GenerateProfileImage(string img, string uuid)
@@ -212,7 +303,8 @@ namespace BedrockLauncher.Classes
             string path = MainDataModel.Default.FilePaths.GetProfilePath(uuid);
             if (!Directory.Exists(path)) Directory.CreateDirectory(path);
             string new_img = Path.Combine(path, Constants.PROFILE_CUSTOM_IMG_NAME);
-            if (string.IsNullOrEmpty(img)) return;
+            if (string.IsNullOrEmpty(img) || !File.Exists(img)) return;
+            if (string.Equals(Path.GetFullPath(img), Path.GetFullPath(new_img), StringComparison.OrdinalIgnoreCase)) return;
             else
             {
                 try
@@ -230,19 +322,44 @@ namespace BedrockLauncher.Classes
         #endregion
 
         #region Management Methods
-        string ValidatePathName(string pathName)
+        internal static string ValidatePathName(string pathName)
         {
+            if (string.IsNullOrWhiteSpace(pathName)) return "_";
             char[] invalidFileNameChars = Path.GetInvalidFileNameChars();
-            return new string(pathName.Select(ch => invalidFileNameChars.Contains(ch) ? '_' : ch).ToArray());
+            string result = new string(pathName.Select(ch => invalidFileNameChars.Contains(ch) ? '_' : ch).ToArray())
+                .TrimEnd('.', ' ');
+            // "." / ".." would point at the parent folder; deleting such an
+            // installation could wipe every profile's data.
+            if (result.Length == 0 || result == "." || result == "..") result = "_";
+            string baseName = result.Split('.')[0].ToUpperInvariant();
+            if (new[] { "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+                        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9" }.Contains(baseName))
+                result += "_";
+            return result;
+        }
+
+        /// <summary>Makes a folder name unique among existing ones (case-insensitive).</summary>
+        private static string UniqueDirectoryName(string desired, IEnumerable<string> existing)
+        {
+            var taken = new HashSet<string>(
+                (existing ?? Enumerable.Empty<string>()).Where(x => !string.IsNullOrEmpty(x)),
+                StringComparer.OrdinalIgnoreCase);
+            if (!taken.Contains(desired)) return desired;
+            for (int i = 2; ; i++)
+            {
+                string candidate = desired + " (" + i + ")";
+                if (!taken.Contains(candidate)) return candidate;
+            }
         }
         public bool Profile_Add(string name, string uuid, string directory, string img)
         {
-            var real_directory = ValidatePathName(directory);
-            BLProfile profileSettings = new BLProfile(name, real_directory, uuid);
-            
-
             if (profiles.ContainsKey(uuid)) return false;
-            else
+            if (profiles.Values.Any(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase))) return false;
+
+            var real_directory = UniqueDirectoryName(
+                ValidatePathName(directory),
+                profiles.Values.Select(x => x.ProfilePath));
+            BLProfile profileSettings = new BLProfile(name, real_directory, uuid);
             {
                 profiles.Add(uuid, profileSettings);
                 GenerateProfileImage(img, uuid);
@@ -256,13 +373,18 @@ namespace BedrockLauncher.Classes
         }
         public bool Profile_Edit(string name, string uuid, string directory, string img)
         {
-            var real_directory = ValidatePathName(directory);
-
             if (!profiles.ContainsKey(uuid)) return false;
+            if (profiles.Any(x => x.Key != uuid &&
+                    string.Equals(x.Value.Name, name, StringComparison.OrdinalIgnoreCase))) return false;
             else
             {
                 profiles[uuid].Name = name;
-                profiles[uuid].ProfilePath = name;
+                // The data folder is fixed at creation time. Renaming the
+                // profile must not repoint it at a different (empty) folder.
+                if (string.IsNullOrWhiteSpace(profiles[uuid].ProfilePath))
+                    profiles[uuid].ProfilePath = UniqueDirectoryName(
+                        ValidatePathName(directory),
+                        profiles.Where(x => x.Key != uuid).Select(x => x.Value.ProfilePath));
                 GenerateProfileImage(img, uuid);
 
                 Profile_Switch(uuid);
@@ -276,18 +398,26 @@ namespace BedrockLauncher.Classes
         {
             if (profiles.ContainsKey(profileUUID) && profiles.Count > 1)
             {
+                bool wasCurrent = Properties.LauncherSettings.Default.CurrentProfileUUID == profileUUID;
                 profiles.Remove(profileUUID);
                 Save();
-                Profile_Switch(profiles.FirstOrDefault().Key);
+                // Only move the selection when the current profile went away.
+                if (wasCurrent) Profile_Switch(profiles.FirstOrDefault().Key);
             }
 
         }
         public void Profile_Switch(string profileUUID)
         {
-            if (profiles.ContainsKey(profileUUID))
+            if (!string.IsNullOrEmpty(profileUUID) && profiles.ContainsKey(profileUUID))
             {
-                Properties.LauncherSettings.Default.CurrentProfileUUID = profileUUID;      
+                Properties.LauncherSettings.Default.CurrentProfileUUID = profileUUID;
                 Properties.LauncherSettings.Default.Save();
+
+                // Keep the selected installation valid for the new profile.
+                if (CurrentInstallations != null &&
+                    !CurrentInstallations.Any(x => x.InstallationUUID == CurrentInstallationUUID) &&
+                    CurrentInstallations.Count != 0)
+                    CurrentInstallationUUID = CurrentInstallations.First().InstallationUUID;
 
                 OnPropertyChanged(nameof(CurrentProfile));
                 OnPropertyChanged(nameof(CurrentInstallations));
@@ -337,7 +467,9 @@ namespace BedrockLauncher.Classes
                     i++;
                 }
                 var Clone = installation.Clone(newName);
-                Clone.DirectoryName = ValidatePathName(newName);
+                Clone.DirectoryName = UniqueDirectoryName(
+                    ValidatePathName(newName),
+                    CurrentInstallations.Select(x => x.DirectoryName_Full));
                 Clone.ReadOnly = false;
                 Installation_Add(Clone);
             }
@@ -348,7 +480,9 @@ namespace BedrockLauncher.Classes
             if (string.IsNullOrEmpty(name) || name == BedrockLauncher.Localization.Language.LanguageManager.GetResource("VersionEntries_UnnamedInstallation").ToString()) name = Guid.NewGuid().ToString();
             GetVersionParams(version, out VersioningMode versioningMode, out string version_uuid);
 
-            string DirName = ValidatePathName(name);
+            string DirName = UniqueDirectoryName(
+                ValidatePathName(name),
+                CurrentInstallations.Select(x => x.DirectoryName_Full));
             string profilePath = MainDataModel.Default.FilePaths.GetProfilePath(Properties.LauncherSettings.Default.CurrentProfileUUID);
             if (!Directory.Exists(Path.Combine(profilePath, DirName))) Directory.CreateDirectory(Path.Combine(profilePath, DirName));
 
@@ -364,22 +498,26 @@ namespace BedrockLauncher.Classes
 
             Installation_Add(new_installation);
         }
-        public void Installation_Edit(string uuid, string name, MCVersion version, string directory, string iconPath = null, bool isCustom = false)
+        public bool Installation_Edit(string uuid, string name, MCVersion version, string directory, string iconPath = null, bool isCustom = false)
         {
             try
             {
-                if (CurrentProfile == null || CurrentInstallations == null) return;
+                if (CurrentProfile == null || CurrentInstallations == null) return false;
                 int index = CurrentInstallations.FindIndex(x => x.InstallationUUID == uuid);
-                if (index < 0) return;
+                if (index < 0) return false;
 
                 BLInstallation old_installation = CurrentInstallations[index];
                 GetVersionParams(version, out VersioningMode versioningMode, out string version_uuid);
+                string newDirectoryName = UniqueDirectoryName(
+                    ValidatePathName(name),
+                    CurrentInstallations.Where(x => x.InstallationUUID != uuid)
+                        .Select(x => x.DirectoryName_Full));
                 BLInstallation new_installation = new BLInstallation()
                 {
                     DisplayName = name,
                     IconPath = iconPath ?? Constants.INSTALLATIONS_FALLBACK_ICONPATH,
                     IsCustomIcon = isCustom,
-                    DirectoryName = ValidatePathName(name),
+                    DirectoryName = newDirectoryName,
                     VersioningMode = versioningMode,
                     VersionUUID = version_uuid,
                     // Editing keeps the same installation: selection and last-played date stay valid.
@@ -387,15 +525,19 @@ namespace BedrockLauncher.Classes
                     LastPlayed = old_installation.LastPlayed
                 };
 
-                CurrentInstallations[index] = new_installation;
-                Save();
+                // Move the data first; only save the new name once the folder
+                // actually moved, so a failure cannot strand the data.
+                if (!MoveInstallationDirectory(old_installation.DirectoryName_Full, new_installation.DirectoryName_Full))
+                    return false;
 
-                //We need to move data to new directory
-                MoveInstallationDirectory(old_installation.DirectoryName_Full, new_installation.DirectoryName_Full);
+                CurrentInstallations[index] = new_installation;
+                return Save();
             }
             catch (Exception ex)
             {
                 Trace.WriteLine(ex);
+                try { _ = MainDataModel.BackwardsCommunicationHost?.exceptionmsg(ex); } catch { }
+                return false;
             }
         }
 
@@ -403,14 +545,14 @@ namespace BedrockLauncher.Classes
         /// Renames an installation's folder (validated directory names, not display names). An installation that was
         /// never played may have no folder yet, and the target may already exist; neither case throws.
         /// </summary>
-        private static void MoveInstallationDirectory(string oldDirectoryName, string newDirectoryName)
+        private static bool MoveInstallationDirectory(string oldDirectoryName, string newDirectoryName)
         {
             if (string.Equals(oldDirectoryName, newDirectoryName, StringComparison.OrdinalIgnoreCase))
-                return;
+                return true;
 
             string profilePath = MainDataModel.Default.FilePaths.GetProfilePath(Properties.LauncherSettings.Default.CurrentProfileUUID);
             if (string.IsNullOrEmpty(profilePath))
-                return;
+                return false;
 
             string oldDirectory = Path.Combine(profilePath, oldDirectoryName);
             string newDirectory = Path.Combine(profilePath, newDirectoryName);
@@ -418,22 +560,29 @@ namespace BedrockLauncher.Classes
             if (Directory.Exists(newDirectory))
             {
                 Trace.WriteLine($"Installation folder {newDirectory} already exists; {oldDirectory} was left in place.");
-                return;
+                return false;
             }
 
             if (Directory.Exists(oldDirectory))
                 Directory.Move(oldDirectory, newDirectory);
             else
                 Directory.CreateDirectory(newDirectory);
+            return true;
         }
 
         public void Installation_Delete(BLInstallation installation, bool deleteData = true)
         {
-            if (CurrentProfile == null || CurrentInstallations == null) return;
+            if (CurrentProfile == null || CurrentInstallations == null || installation == null) return;
             if (deleteData)
             {
                 try { installation.DeleteUserData(); }
-                catch (Exception ex) { _ = MainDataModel.BackwardsCommunicationHost.exceptionmsg(ex); }
+                catch (Exception ex)
+                {
+                    // Keep the entry so the user can retry instead of leaving
+                    // orphaned data behind a vanished list item.
+                    _ = MainDataModel.BackwardsCommunicationHost?.exceptionmsg(ex);
+                    return;
+                }
             }
             CurrentInstallations.Remove(installation);
             Save();

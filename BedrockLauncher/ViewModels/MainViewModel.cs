@@ -90,7 +90,17 @@ namespace BedrockLauncher.ViewModels
             await Application.Current.Dispatcher.Invoke(async () =>
             {
                 SetDialogFrame(new WaitingPage());
-                await action();
+                try
+                {
+                    await action();
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Trace.WriteLine("Waiting dialog action failed: " + ex);
+                    SetDialogFrame(null);
+                    await ErrorScreenShow.exceptionmsg(ex);
+                    return;
+                }
                 SetDialogFrame(null);
             });
         }
@@ -156,7 +166,7 @@ namespace BedrockLauncher.ViewModels
         }
         public async Task<System.Windows.Forms.DialogResult> ShowDialog_YesNo(string title, string content)
         {
-            return await MainViewModel.Default.ShowDialog_YesNo(title, content);
+            return await DialogPrompt.ShowDialog_YesNo(title, content);
         }
         public void errormsg(string dialogTitle, string dialogText, Exception ex2)
         {

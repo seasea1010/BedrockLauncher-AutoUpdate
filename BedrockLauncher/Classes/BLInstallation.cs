@@ -38,8 +38,8 @@ namespace BedrockLauncher.Classes
             get
             {
                 Depends.On(IsCustomIcon, IconPath);
-                if (IsCustomIcon) return Path.Combine(MainDataModel.Default.FilePaths.GetCacheFolderPath(), IconPath);
-                else return Constants.INSTALLATIONS_ICONPATH + IconPath;
+                if (IsCustomIcon) return Path.Combine(MainDataModel.Default.FilePaths.GetCacheFolderPath(), IconPath ?? string.Empty);
+                else return Constants.INSTALLATIONS_ICONPATH + (IconPath ?? Constants.INSTALLATIONS_FALLBACK_ICONPATH);
             }
         }
         [JsonIgnore]
@@ -62,11 +62,7 @@ namespace BedrockLauncher.Classes
             {
                 Depends.On(DirectoryName, DisplayName);
                 if (string.IsNullOrEmpty(DirectoryName))
-                {
-                    char[] invalidFileNameChars = System.IO.Path.GetInvalidFileNameChars();
-                    string result = new string(DisplayName.Where(ch => !invalidFileNameChars.Contains(ch)).ToArray());
-                    return result;
-                }
+                    return BLProfileList.ValidatePathName(DisplayName);
                 else return DirectoryName;
             }
         }
@@ -162,15 +158,26 @@ namespace BedrockLauncher.Classes
 
         public void DeleteUserData()
         {
-            string Directory = MainDataModel.Default.FilePaths.GetInstallationPath(Properties.LauncherSettings.Default.CurrentProfileUUID, DirectoryName_Full);
-            if (System.IO.Directory.Exists(Directory)) System.IO.Directory.Delete(Directory, true);
+            string profilePath = MainDataModel.Default.FilePaths.GetProfilePath(Properties.LauncherSettings.Default.CurrentProfileUUID);
+            string directory = MainDataModel.Default.FilePaths.GetInstallationPath(Properties.LauncherSettings.Default.CurrentProfileUUID, DirectoryName_Full);
+            if (string.IsNullOrEmpty(profilePath) || string.IsNullOrEmpty(directory)) return;
+
+            // Last line of defense: only ever delete a folder strictly
+            // inside the current profile folder.
+            string profileFull = Path.GetFullPath(profilePath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string directoryFull = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (!directoryFull.StartsWith(profileFull + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Refusing to delete a folder outside the profile folder: " + directoryFull);
+
+            if (System.IO.Directory.Exists(directoryFull)) System.IO.Directory.Delete(directoryFull, true);
         }
 
         public void OpenDirectory()
         {
             string Directory = MainDataModel.Default.FilePaths.GetInstallationPackageDataPath(Properties.LauncherSettings.Default.CurrentProfileUUID, DirectoryName_Full);
+            if (string.IsNullOrEmpty(Directory)) return;
             if (!System.IO.Directory.Exists(Directory)) System.IO.Directory.CreateDirectory(Directory);
-            Process.Start("explorer.exe", Directory);
+            Process.Start("explorer.exe", "\"" + Directory + "\"");
         }
 
     }

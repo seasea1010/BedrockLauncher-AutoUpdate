@@ -4,6 +4,10 @@
 
 
 
+    <SolidColorBrush x:Key="NormalText" Color="#FFFFFFFF"/>
+    <SolidColorBrush x:Key="ContextMenu.Static.Background" Color="#FF2B2B2B"/>
+    <SolidColorBrush x:Key="ContextMenu.Static.Border" Color="#FF999999"/>
+
     <GridLength x:Key="MenuItemIconPostSpacing">13</GridLength>
     <GridLength x:Key="MenuItemGesturePreTextSpacing">Auto</GridLength>
     <GridLength x:Key="MenuItemGesturePostTextSpacing">8</GridLength>
