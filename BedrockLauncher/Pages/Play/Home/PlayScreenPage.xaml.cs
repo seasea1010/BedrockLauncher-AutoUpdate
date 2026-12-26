@@ -26,6 +26,16 @@ namespace BedrockLauncher.Pages.Play.Home
             InitializeComponent();
         }
 
+        // Keep the installation selector, the centred play button and the
+        // disclaimer from overlapping at narrow window widths: the play
+        // button column is fixed (280 + margins), the side columns share
+        // the rest, and the selector shrinks to fit its column.
+        private void PlayScreenBorder_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            double side = (e.NewSize.Width - 312) / 2;
+            InstallationsList.Width = Math.Max(140, Math.Min(320, side - 24));
+        }
+
         private string GetLatestImage()
         {
             return Constants.Themes.First().Value;

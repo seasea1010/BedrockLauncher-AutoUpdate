@@ -124,12 +124,17 @@
             </Image>
 
         </Grid>
-        <Grid x:Name="PlayScreenBorder" Grid.Row="1" x:FieldModifier="public" VerticalAlignment="Bottom" Background="{DynamicResource Background.Tertiary}">
-            <TextBlock Style="{DynamicResource HeaderTextblock}" Text="{DynamicResource MainWindow_Disclaimer}" HorizontalAlignment="Right" Panel.ZIndex="0" VerticalAlignment="Center" Padding="0,0,5,0" Margin="0,0,0,0"/>
-            <Button IsEnabled="{Binding Source={x:Static viewModels:MainDataModel.Default},Path=ProgressBarState.AllowPlaying, Mode=OneWay}" x:Name="MainPlayButton" Click="MainPlayButton_Click" HorizontalAlignment="Center" Margin="16,-8,16,8" VerticalAlignment="Top" Width="280" Height="56" Padding="0" Style="{DynamicResource BigGreenButton}">
+        <Grid x:Name="PlayScreenBorder" Grid.Row="1" x:FieldModifier="public" VerticalAlignment="Bottom" Background="{DynamicResource Background.Tertiary}" SizeChanged="PlayScreenBorder_SizeChanged">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="2" Style="{DynamicResource HeaderTextblock}" Text="{DynamicResource MainWindow_Disclaimer}" HorizontalAlignment="Right" Panel.ZIndex="0" VerticalAlignment="Center" Padding="8,0,5,0" Margin="0,0,0,0" TextWrapping="Wrap" TextAlignment="Right"/>
+            <Button Grid.Column="1" IsEnabled="{Binding Source={x:Static viewModels:MainDataModel.Default},Path=ProgressBarState.AllowPlaying, Mode=OneWay}" x:Name="MainPlayButton" Click="MainPlayButton_Click" HorizontalAlignment="Center" Margin="16,-8,16,8" VerticalAlignment="Top" Width="280" Height="56" Padding="0" Style="{DynamicResource BigGreenButton}">
                 <TextBlock x:Name="PlayButtonText" Style="{DynamicResource BigGreenButton_Text}" Text="{Binding Source={x:Static viewModels:MainDataModel.Default}, Path=ProgressBarState.PlayButtonString, Mode=OneWay}"/>
             </Button>
-            <controls:InstallationSelector x:Name="InstallationsList" 
+            <controls:InstallationSelector Grid.Column="0" x:Name="InstallationsList" 
                                            ItemsSource="{Binding Config.CurrentInstallations}" 
                                            HorizontalAlignment="Left" Margin="24,4,0,8" 
                                            VerticalAlignment="Top" Width="320" Height="52"

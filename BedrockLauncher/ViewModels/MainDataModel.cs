@@ -106,9 +106,9 @@ namespace BedrockLauncher.ViewModels
                 return;
             }
 
-            i.LastPlayed = DateTime.Now;
-            MainDataModel.Default.Config.Installation_UpdateLP(i);
-
+            // LastPlayed is recorded by PackageHandler only once the game
+            // process actually starts; pressing Play (or a failed/aborted
+            // install, repair or launch) must not count as having played.
             if (Save)
             {
                 Properties.LauncherSettings.Default.CurrentInstallationUUID = i.InstallationUUID;
@@ -119,7 +119,7 @@ namespace BedrockLauncher.ViewModels
             var Path = MainDataModel.Default.FilePaths.GetInstallationPackageDataPath(p.UUID, i.DirectoryName_Full);
 
             await Pages.UiFeedback.RunGuarded(
-                () => PackageManager.Play(p, Version, Path, KeepLauncherOpen, LaunchEditor),
+                () => PackageManager.Play(p, Version, Path, KeepLauncherOpen, LaunchEditor, i),
                 "ゲームの起動", "Launching the game");
         }
 

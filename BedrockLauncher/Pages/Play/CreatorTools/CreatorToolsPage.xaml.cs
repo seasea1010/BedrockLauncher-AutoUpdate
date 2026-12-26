@@ -31,6 +31,13 @@ namespace BedrockLauncher.Pages.Play.CreatorTools
             };
         }
 
+        // Same no-overlap layout as the play screen bottom bar.
+        private void PlayScreenBorder_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            double side = (e.NewSize.Width - 282) / 2;
+            InstallationsList.Width = Math.Max(140, Math.Min(250, side - 4));
+        }
+
         private void CheckVersionAvailability(object _, EventArgs __)
         {
             BLInstallation selectedInstallation = InstallationsList.SelectedItem as BLInstallation;
