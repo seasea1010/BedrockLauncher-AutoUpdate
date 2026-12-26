@@ -19,7 +19,7 @@ namespace BedrockLauncher.Handlers
 {
     /// <summary>
     /// Official-launcher features that are actually useful/fun, kept light:
-    /// Quick Play bar, What's New (once per version), FAQ, Inbox, skin library,
+    /// What's New (once per version), FAQ, Inbox, skin library,
     /// magnified mode and controller navigation. No new tabs; the rest lives
     /// in the toolbox so the plain look stays.
     /// </summary>
@@ -33,7 +33,6 @@ namespace BedrockLauncher.Handlers
         private static bool GetBool(string key, bool def) => (bool?)State[key] ?? def;
         private static void SetBool(string key, bool value) { State[key] = value; SaveState(); }
 
-        public static bool QuickPlayEnabled { get => GetBool("quickPlay", true); set => SetBool("quickPlay", value); }
         public static bool Magnified { get => GetBool("magnified", false); set => SetBool("magnified", value); }
         public static bool ControllerNav { get => GetBool("controllerNav", false); set => SetBool("controllerNav", value); }
 
@@ -42,157 +41,24 @@ namespace BedrockLauncher.Handlers
         {
             void Reg(string ja, string en, string dja, string den, Action run) =>
                 ToolboxRegistry.Register("本家機能", "Official launcher", ja, en, dja, den, run);
-            Reg("Quick Play", "Quick Play", "最近のワールド/サーバーへすぐ", "Jump into recent worlds/servers", ShowQuickPlayWindow);
             Reg("新着情報（What's New）", "What's New", "このバージョンの変更点", "Changes in this version", () => ShowWhatsNew(true));
             Reg("よくある質問", "FAQ", "困ったときの案内", "Help and answers", ShowFaq);
             Reg("受信トレイ", "Inbox", "お知らせ一覧", "Notifications", ShowInbox);
             Reg("スキンライブラリ", "Skin library", "スキンパック一覧と取り込み", "Skin packs and import", ShowSkinLibrary);
-            Reg("本家風の設定", "Official-style settings", "Quick Play/拡大表示/コントローラー等", "Quick Play, magnified mode, controller, etc.", ShowSettings);
+            Reg("本家風の設定", "Official-style settings", "拡大表示/コントローラー等", "Magnified mode, controller, etc.", ShowSettings);
         }
 
         private static Grid _root;
-        private static Border _quickBar;
-        private static DispatcherTimer _timer;
 
         public static void Attach(Page page, Grid root)
         {
             _root = root;
             ApplyMagnified();
-            BuildQuickBar();
             page.Loaded += (_, __) =>
             {
-                RefreshQuickBar();
                 MaybeShowWhatsNew();
                 StartController();
             };
-            _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(45) };
-            _timer.Tick += (_, __) => RefreshQuickBar();
-            _timer.Start();
-        }
-
-        // ---------- Quick Play ----------
-        private sealed class QpEntry
-        {
-            public string Id, Name, Sub, Kind; // world | server
-            public ToolboxUi.WorldRef World;
-            public ServerEntry Server;
-            public DateTime When;
-            public bool Pinned;
-        }
-
-        private static HashSet<string> IdSet(string key) =>
-            new HashSet<string>((State[key] as JArray ?? new JArray()).Values<string>());
-        private static void SaveIdSet(string key, HashSet<string> set) { State[key] = new JArray(set); SaveState(); }
-
-        private static List<QpEntry> Entries()
-        {
-            var pinned = IdSet("qpPinned"); var removed = IdSet("qpRemoved");
-            var list = new List<QpEntry>();
-            try
-            {
-                foreach (var w in ToolboxUi.AllWorlds(false).OrderByDescending(w => w.LastWrite).Take(20))
-                {
-                    string id = "w:" + w.Folder;
-                    if (removed.Contains(id)) continue;
-                    list.Add(new QpEntry { Id = id, Kind = "world", Name = w.Name, World = w, When = w.LastWrite, Pinned = pinned.Contains(id), Sub = w.Owner.Display + " · " + w.LastWrite.ToString("yyyy/MM/dd HH:mm") });
-                }
-                foreach (var s in ServerListStore.Load())
-                {
-                    string id = "s:" + s.Id;
-                    if (removed.Contains(id)) continue;
-                    list.Add(new QpEntry { Id = id, Kind = "server", Name = s.Name, Server = s, When = DateTime.MinValue, Pinned = pinned.Contains(id), Sub = s.HostPort });
-                }
-            }
-            catch (Exception ex) { Trace.WriteLine("QuickPlay scan failed: " + ex); }
-            return list.OrderByDescending(e => e.Pinned).ThenByDescending(e => e.When).Take(5).ToList();
-        }
-
-        private static void PlayEntry(QpEntry e)
-        {
-            try
-            {
-                if (e.Kind == "server")
-                {
-                    string uri = "minecraft://?addExternalServer=" + Uri.EscapeDataString(e.Server.Name + "|" + e.Server.HostPort);
-                    Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
-                    return;
-                }
-                var owner = e.World.Owner;
-                MainDataModel.Default.Play(owner.Profile, owner.Installation,
-                    Properties.LauncherSettings.Default.KeepLauncherOpen, false);
-                ExtraToast.Show(L("Quick Play", "Quick Play"),
-                    L($"「{e.Name}」の起動構成で開始しました。ワールドへ直接入る指定はBedrock側に無いため、ワールド一覧から選んでね。",
-                      $"Started with the installation for \"{e.Name}\". Bedrock has no direct-join argument, so pick the world in-game."));
-            }
-            catch (Exception ex) { ToolboxUi.Error(L("Quick Playの開始に失敗しました。", "Quick Play failed to start."), ex); }
-        }
-
-        private static void BuildQuickBar()
-        {
-            _quickBar = new Border
-            {
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(0, 0, 0, 10),
-                Background = new SolidColorBrush(Color.FromArgb(0xD9, 0x13, 0x13, 0x13)),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(0x4A, 0x4A, 0x4A)),
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(8, 6, 8, 6),
-            };
-            Grid.SetColumn(_quickBar, 1);
-            Panel.SetZIndex(_quickBar, 50);
-            _root.Children.Add(_quickBar);
-        }
-
-        private static void RefreshQuickBar()
-        {
-            if (_quickBar == null) return;
-            if (!QuickPlayEnabled) { _quickBar.Visibility = Visibility.Collapsed; return; }
-            var entries = Entries();
-            if (entries.Count == 0) { _quickBar.Visibility = Visibility.Collapsed; return; }
-            _quickBar.Visibility = Visibility.Visible;
-            var panel = new StackPanel { Orientation = Orientation.Horizontal };
-            panel.Children.Add(new TextBlock { Text = "QUICK PLAY", Foreground = Brushes.White, FontWeight = FontWeights.Bold, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 8, 0) });
-            foreach (var e in entries)
-            {
-                var captured = e;
-                var btn = new Button
-                {
-                    Content = (e.Pinned ? "📌 " : "") + (e.Kind == "server" ? "🌐 " : "🌍 ") + e.Name,
-                    ToolTip = e.Name + "\n" + e.Sub,
-                    Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 0, 6, 0),
-                    Background = new SolidColorBrush(Color.FromRgb(0x26, 0x26, 0x26)),
-                    Foreground = Brushes.White, BorderBrush = new SolidColorBrush(Color.FromRgb(0x55, 0x55, 0x55)),
-                    Cursor = Cursors.Hand, MaxWidth = 190,
-                };
-                btn.Click += (_, __) => PlayEntry(captured);
-                var menu = new ContextMenu();
-                var pin = new MenuItem { Header = e.Pinned ? L("ピン留めを外す", "Unpin") : L("ピン留め", "Pin") };
-                pin.Click += (_, __) => { var s = IdSet("qpPinned"); if (!s.Add(captured.Id)) s.Remove(captured.Id); SaveIdSet("qpPinned", s); RefreshQuickBar(); };
-                var remove = new MenuItem { Header = L("一覧から外す", "Remove from list") };
-                remove.Click += (_, __) => { var s = IdSet("qpRemoved"); s.Add(captured.Id); SaveIdSet("qpRemoved", s); RefreshQuickBar(); };
-                menu.Items.Add(pin); menu.Items.Add(remove);
-                btn.ContextMenu = menu;
-                panel.Children.Add(btn);
-            }
-            var more = new Button { Content = "…", ToolTip = L("Quick Playの設定", "Quick Play options"), Padding = new Thickness(8, 6, 8, 6), Background = Brushes.Transparent, Foreground = Brushes.White, BorderThickness = new Thickness(0), Cursor = Cursors.Hand };
-            more.Click += (_, __) => ShowQuickPlayWindow();
-            panel.Children.Add(more);
-            _quickBar.Child = panel;
-        }
-
-        private static void ShowQuickPlayWindow()
-        {
-            var rows = Entries().Select(e => new ToolboxUi.Row
-            {
-                Title = (e.Pinned ? "📌 " : "") + e.Name,
-                Subtitle = e.Sub,
-                ButtonText = L("プレイ", "Play"),
-                OnButton = () => PlayEntry(e),
-            }).ToList();
-            ToolboxUi.ShowList("Quick Play",
-                L("最近のワールドとサーバー（最大5件）。右クリックでピン留め/削除。", "Recent worlds and servers (up to 5). Right-click the bar to pin/remove."),
-                () => rows, "まだ何もありません。ワールドで遊ぶかサーバーを登録してね。", "Nothing yet. Play a world or add a server.");
         }
 
         // ---------- What's New / FAQ / Inbox ----------
@@ -211,8 +77,8 @@ namespace BedrockLauncher.Handlers
         {
             var splash = Splashes[new Random().Next(Splashes.Length)];
             ToolboxUi.Info(
-                L($"BedrockLauncher {App.Version}\n{splash}\n\n・Minecraft Launcher本家寄りのUI\n・実績ページ（設定）\n・Winter / Tricks / エイプリルフール / 周年などの季節機能\n・Quick Playバー\n・言語メニュー「日本語 - 日本」\n\n詳しくは情報画面とツールボックス（Ctrl+T）から。",
-                  $"BedrockLauncher {App.Version}\n{splash}\n\n- Official-launcher-style UI\n- Achievements page (Settings)\n- Seasonal fun: Winter / Tricks / April Fools / Anniversary\n- Quick Play bar\n- Language menu\n\nSee About and the toolbox (Ctrl+T)."),
+                L($"BedrockLauncher {App.Version}\n{splash}\n\n・Minecraft Launcher本家寄りのUI\n・実績ページ（設定）\n・Winter / Tricks / エイプリルフール / 周年などの季節機能\n・言語メニュー「日本語 - 日本」\n\n詳しくは情報画面とツールボックス（Ctrl+T）から。",
+                  $"BedrockLauncher {App.Version}\n{splash}\n\n- Official-launcher-style UI\n- Achievements page (Settings)\n- Seasonal fun: Winter / Tricks / April Fools / Anniversary\n- Language menu\n\nSee About and the toolbox (Ctrl+T)."),
                 L("新着情報", "What's New"));
         }
 
@@ -308,13 +174,10 @@ namespace BedrockLauncher.Handlers
             ToolboxUi.ShowList(L("本家風の設定", "Official-style settings"), L("押すたびに切り替わります", "Click to toggle"),
                 () => new List<ToolboxUi.Row>
                 {
-                    Toggle("Quick Play", QuickPlayEnabled, v => { QuickPlayEnabled = v; RefreshQuickBar(); }),
                     Toggle(L("拡大表示モード", "Magnified mode"), Magnified, v => { Magnified = v; ApplyMagnified(); }),
                     Toggle(L("コントローラー操作", "Controller navigation"), ControllerNav, v => { ControllerNav = v; StartController(); }),
                     Toggle(L("ゲーム実行中もランチャーを開いたまま", "Keep launcher open while playing"), s.KeepLauncherOpen, v => { s.KeepLauncherOpen = v; s.Save(); }),
                     Toggle(L("アニメーション", "Animations"), !s.DisableAnimations, v => { s.DisableAnimations = !v; s.AnimatePageTransitions = v; s.Save(); }),
-                    new ToolboxUi.Row { Title = L("Quick Playの履歴を消す", "Delete Quick Play entries"), Subtitle = L("ピン留めと非表示をリセット", "Reset pins and removals"), ButtonText = L("消す", "Delete"),
-                        OnButton = () => { State.Remove("qpPinned"); State.Remove("qpRemoved"); SaveState(); RefreshQuickBar(); ToolboxUi.Info(L("消しました。", "Deleted.")); } },
                     new ToolboxUi.Row { Title = L("ハードウェアアクセラレーション", "Hardware acceleration"), Subtitle = L("切替は再起動後。描画が乱れる時だけオフに。", "Applies after restart. Turn off only if rendering glitches."), ButtonText = GetBool("hwAccel", true) ? "ON" : "OFF",
                         OnButton = () => { bool v = !GetBool("hwAccel", true); SetBool("hwAccel", v); RenderOptions.ProcessRenderMode = v ? RenderMode.Default : RenderMode.SoftwareOnly; ToolboxUi.Info(L("次回起動から反映されます。", "Applies on next launch.")); } },
                 });

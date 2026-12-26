@@ -66,8 +66,10 @@ namespace BedrockLauncher.Handlers
                 _enabled = LoadEnabled();
 
                 _overlay = new WinterOverlay { IsHitTestVisible = false };
-                Grid.SetColumn(_overlay, 0);
-                Grid.SetColumnSpan(_overlay, Math.Max(1, rootGrid.ColumnDefinitions.Count));
+                // Official launcher: icicles hang over the page content
+                // (hero/header area of the Bedrock tab), never over the
+                // sidebar or the title/tab header.
+                Grid.SetColumn(_overlay, Math.Max(0, rootGrid.ColumnDefinitions.Count - 1));
                 Panel.SetZIndex(_overlay, 900);
                 rootGrid.Children.Add(_overlay);
 
@@ -89,7 +91,7 @@ namespace BedrockLauncher.Handlers
                 page.PreviewMouseMove += (s, e) =>
                 {
                     if (!Enabled) return;
-                    _overlay.SetCursor(e.GetPosition(rootGrid));
+                    var pos = e.GetPosition(rootGrid); _overlay.SetCursor(new Point(pos.X - 180, pos.Y));
                 };
                 page.MouseLeave += (s, e) => _overlay.ClearCursor();
                 page.Unloaded += (s, e) => _overlay.Stop();
@@ -156,8 +158,8 @@ namespace BedrockLauncher.Handlers
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Left,
                 Cursor = Cursors.Hand,
-                ToolTip = T("冬の装飾（つららと雪）。カーソルを近づけると松明になってつららが溶けるよ",
-                            "Winter decorations (icicles and snow). Move the cursor close and it becomes a torch that melts the icicles"),
+                ToolTip = T("冬の装飾（つらら）。ホバーで折れて、カーソルを近づけると松明になって溶けるよ",
+                            "Winter icicles. Hover to break them; move close and the cursor becomes a torch that melts them"),
             };
             if (page.TryFindResource("ButtonSide.Static.Background") is Brush bg)
                 button.Background = bg;
@@ -260,6 +262,7 @@ namespace BedrockLauncher.Handlers
         private Point? _cursor;
         private bool _torchActive;
         private double _builtWidth = -1;
+        private const double HeaderOffset = 96; // below title + tabs, over hero
 
         private static readonly Brush IcicleBrush = Freeze(new LinearGradientBrush(
             Color.FromArgb(0xE6, 0xF2, 0xFA, 0xFF),
@@ -357,15 +360,15 @@ namespace BedrockLauncher.Handlers
         {
             if (!_enabled || !_cursor.HasValue) return false;
             double y = _cursor.Value.Y;
-            if (y > 300) return false;
+            if (y < HeaderOffset - 10 || y > HeaderOffset + 320) return false;
             foreach (var icicle in _icicles)
             {
                 double length = CurrentLength(icicle);
                 if (Math.Abs(_cursor.Value.X - icicle.X) < 110 &&
-                    y < length + 130)
+                    y < HeaderOffset + length + 130)
                     return true;
             }
-            return y < 90; // along the frost band itself
+            return y < HeaderOffset + 40;
         }
 
         private void UpdateTorchState()
@@ -438,15 +441,26 @@ namespace BedrockLauncher.Handlers
             bool torch = _torchActive && _cursor.HasValue;
             foreach (var icicle in _icicles)
             {
+                // Official behaviour: hovering an icicle breaks it
+                // with a crack sound; it regrows slowly afterwards.
+                if (_cursor.HasValue && icicle.Melt < 0.55 &&
+                    Math.Abs(_cursor.Value.X - icicle.X) < icicle.Width / 2 + 3 &&
+                    _cursor.Value.Y > HeaderOffset &&
+                    _cursor.Value.Y < HeaderOffset + CurrentLength(icicle))
+                {
+                    icicle.Melt = 0.92;
+                    PlayCrackSound();
+                    _drips.Add(new Drip { X = icicle.X, Y = HeaderOffset + CurrentLength(icicle), Speed = 120 });
+                }
                 bool melting = false;
                 if (torch)
                 {
                     double dx = Math.Abs(_cursor.Value.X - icicle.X);
-                    double reach = CurrentLength(icicle) + 130;
+                    double reach = HeaderOffset + CurrentLength(icicle) + 130;
                     if (dx < 110 && _cursor.Value.Y < reach)
                     {
                         double strength = (1 - dx / 110) *
-                            (1 - Math.Max(0, _cursor.Value.Y - CurrentLength(icicle)) / 160);
+                            (1 - Math.Max(0, _cursor.Value.Y - HeaderOffset - CurrentLength(icicle)) / 160);
                         icicle.Melt = Math.Min(1,
                             icicle.Melt + dt * 0.55 * Math.Max(0.15, strength));
                         melting = icicle.Melt < 1;
@@ -466,7 +480,7 @@ namespace BedrockLauncher.Handlers
                         _drips.Add(new Drip
                         {
                             X = icicle.X + (_random.NextDouble() - 0.5) * 4,
-                            Y = CurrentLength(icicle) + 2,
+                            Y = HeaderOffset + CurrentLength(icicle) + 2,
                             Speed = 60,
                         });
                     }
@@ -491,32 +505,33 @@ namespace BedrockLauncher.Handlers
             _icicles.Clear();
             _flakes.Clear();
 
-            // Clusters of icicles along the top, denser at the edges
-            // like the official launcher's key art.
-            double x = 6;
-            while (x < width - 6)
+            // Sparse pixelated clusters like the official launcher:
+            // a few groups along the hero top, long thin icicles,
+            // most of the width left clear.
+            double[] clusterAt = { 0.02, 0.16, 0.34, 0.82, 0.96 };
+            foreach (double frac in clusterAt)
             {
-                int cluster = 2 + _random.Next(4);
-                double clusterBase = 46 + _random.NextDouble() * 130;
-                for (int i = 0; i < cluster && x < width - 6; i++)
+                double x = width * frac;
+                int cluster = 3 + _random.Next(3);
+                double clusterBase = 90 + _random.NextDouble() * 150;
+                for (int i = 0; i < cluster; i++)
                 {
-                    double w = 9 + _random.NextDouble() * 15;
-                    var jag = new double[5];
+                    double w = 10 + _random.NextDouble() * 14;
+                    var jag = new double[7];
                     for (int j = 0; j < jag.Length; j++)
-                        jag[j] = 0.55 + _random.NextDouble() * 0.45;
+                        jag[j] = 0.7 + _random.NextDouble() * 0.3;
                     _icicles.Add(new Icicle
                     {
                         X = x + w / 2,
                         Width = w,
-                        BaseLength = clusterBase * (0.45 + _random.NextDouble() * 0.75),
+                        BaseLength = clusterBase * (0.5 + _random.NextDouble() * 0.7),
                         Jag = jag,
                     });
-                    x += w * (0.55 + _random.NextDouble() * 0.5);
+                    x += w * (0.7 + _random.NextDouble() * 0.4);
                 }
-                x += 26 + _random.NextDouble() * 90;
             }
 
-            int flakeCount = (int)Math.Min(90, Math.Max(30, width / 16));
+            int flakeCount = 0; // official Winter has no falling snow
             for (int i = 0; i < flakeCount; i++)
             {
                 _flakes.Add(new Flake
@@ -536,9 +551,6 @@ namespace BedrockLauncher.Handlers
             if (!_enabled || ActualWidth <= 0) return;
             EnsureLayout(ActualWidth, ActualHeight);
 
-            // Frost band along the very top.
-            dc.DrawRectangle(FrostBrush, null,
-                new Rect(0, 0, ActualWidth, 16));
 
             foreach (var icicle in _icicles)
             {
@@ -548,28 +560,28 @@ namespace BedrockLauncher.Handlers
                 var geometry = new StreamGeometry();
                 using (var ctx = geometry.Open())
                 {
-                    ctx.BeginFigure(new Point(icicle.X - half, -2), true, true);
+                    ctx.BeginFigure(new Point(icicle.X - half, HeaderOffset - 2), true, true);
                     int steps = icicle.Jag.Length;
                     for (int i = 0; i < steps; i++)
                     {
                         double t = (i + 1.0) / (steps + 1);
                         double inset = half * (1 - t * 0.82) * icicle.Jag[i];
-                        ctx.LineTo(new Point(icicle.X - inset, length * t), true, false);
+                        ctx.LineTo(new Point(icicle.X - inset, HeaderOffset + Math.Round(length * t / 4) * 4), true, false);
                     }
-                    ctx.LineTo(new Point(icicle.X, length), true, false);
+                    ctx.LineTo(new Point(icicle.X, HeaderOffset + length), true, false);
                     for (int i = steps - 1; i >= 0; i--)
                     {
                         double t = (i + 1.0) / (steps + 1);
                         double inset = half * (1 - t * 0.82) * icicle.Jag[i];
-                        ctx.LineTo(new Point(icicle.X + inset, length * t), true, false);
+                        ctx.LineTo(new Point(icicle.X + inset, HeaderOffset + Math.Round(length * t / 4) * 4), true, false);
                     }
-                    ctx.LineTo(new Point(icicle.X + half, -2), true, false);
+                    ctx.LineTo(new Point(icicle.X + half, HeaderOffset - 2), true, false);
                 }
                 geometry.Freeze();
                 dc.DrawGeometry(IcicleBrush, null, geometry);
                 // Bright core line for the glassy look.
                 dc.DrawLine(new Pen(SnowBrush, 1.4),
-                    new Point(icicle.X, 0), new Point(icicle.X, length * 0.82));
+                    new Point(icicle.X, HeaderOffset), new Point(icicle.X, HeaderOffset + length * 0.82));
             }
 
             if (!AnimationsDisabled)
@@ -584,6 +596,45 @@ namespace BedrockLauncher.Handlers
 
             if (_torchActive && _cursor.HasValue)
                 DrawTorch(dc, _cursor.Value);
+        }
+
+        private DateTime _lastCrack = DateTime.MinValue;
+        private void PlayCrackSound()
+        {
+            if ((DateTime.Now - _lastCrack).TotalMilliseconds < 250) return;
+            _lastCrack = DateTime.Now;
+            try
+            {
+                const int sampleRate = 44100;
+                const double seconds = 0.16;
+                int samples = (int)(sampleRate * seconds);
+                using (var stream = new System.IO.MemoryStream())
+                using (var writer = new System.IO.BinaryWriter(stream))
+                {
+                    int dataBytes = samples * 2;
+                    writer.Write(new[] { 'R', 'I', 'F', 'F' });
+                    writer.Write(36 + dataBytes);
+                    writer.Write(new[] { 'W', 'A', 'V', 'E' });
+                    writer.Write(new[] { 'f', 'm', 't', ' ' });
+                    writer.Write(16); writer.Write((short)1); writer.Write((short)1);
+                    writer.Write(sampleRate); writer.Write(sampleRate * 2);
+                    writer.Write((short)2); writer.Write((short)16);
+                    writer.Write(new[] { 'd', 'a', 't', 'a' });
+                    writer.Write(dataBytes);
+                    var rng = new Random();
+                    for (int i = 0; i < samples; i++)
+                    {
+                        double t = (double)i / samples;
+                        double env = Math.Exp(-t * 14);
+                        double v = (rng.NextDouble() * 2 - 1) * env * 0.7
+                            + Math.Sin(2 * Math.PI * (2400 - 1400 * t) * i / sampleRate) * env * 0.3;
+                        writer.Write((short)(Math.Max(-1, Math.Min(1, v)) * short.MaxValue));
+                    }
+                    stream.Position = 0;
+                    new System.Media.SoundPlayer(stream).Play();
+                }
+            }
+            catch (Exception ex) { Trace.WriteLine("Winter crack sound failed: " + ex.Message); }
         }
 
         private void DrawTorch(DrawingContext dc, Point cursor)
